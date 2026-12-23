@@ -1,0 +1,9 @@
+# Never commit secrets, installs or tool state
+.env
+.env.*
+*.pem
+*.key
+node_modules/
+.wrangler/
+.DS_Store
+*.tgz

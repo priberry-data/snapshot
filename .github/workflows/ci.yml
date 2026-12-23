@@ -1,0 +1,52 @@
+# Every action is pinned to a full commit hash; no pull_request_target; no event text inside run:; no caches;
+# least-privilege permissions. Runs are never cancelled in progress.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    name: Test (${{ matrix.os }}, Node ${{ matrix.node }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        node: ["20", "22", "24"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - name: No dependencies (the package must install nothing)
+        run: node -e "const p=require('./package.json'); for (const k of ['dependencies','devDependencies','optionalDependencies','peerDependencies']) if (p[k]) { console.error(k + ' is not empty'); process.exit(1) }"
+      - name: What PostgreSQL this runner has (the real-database test runs where it has the server programs)
+        run: node bin/snapshot.mjs doctor
+      - name: Tests
+        run: npm test
+      - name: The package works when installed on its own
+        run: |
+          d="$(mktemp -d)"
+          npm pack --silent --pack-destination "$d"
+          cd "$d" && echo '{"private":true}' > package.json
+          npm install --ignore-scripts --no-audit --no-fund ./*.tgz
+          npx --no-install snapshot doctor
