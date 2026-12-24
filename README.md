@@ -205,7 +205,8 @@ GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup 
 - **The checks cover what they name.** Load errors, tables, row counts, row-level security, policies, table,
   function and schema grants, and functions. Column-level grants, triggers, sequences' current values, indexes,
   constraints and default privileges are restored (a failure to load them fails the test) but not compared.
-- **Foreign keys to `auth.users` are not restore-tested**: the throwaway database has no `auth.users`.
+- **Foreign keys to `auth.users` are not restore-tested**: the throwaway database has only an empty stand-in for it (and
+  for `auth.identities`, `auth.sessions`, `storage.buckets` and `storage.objects`), so policies and views that read them load.
 - **S3 uploads are one request**, so one encrypted backup can be at most 5 GB. Multipart upload is not built.
 - **Storage files** over the size cap are listed, not copied. Snapshot reads them with the service-role key;
   Supabase's newer `sb_secret_` keys are not tested yet.

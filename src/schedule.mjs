@@ -26,7 +26,7 @@ jobs:
         with:
           node-version: 22
       - name: Install Snapshot
-        run: npm install -g @priberry/snapshot@0.1.0 --ignore-scripts
+        run: npm install -g @priberry/snapshot@0.1.1 --ignore-scripts
       - name: PostgreSQL client from apt.postgresql.org (pg_dump must be as new as the database)
         run: |
           sudo apt-get install -y postgresql-common

@@ -70,3 +70,16 @@ test('a child that exits without reading its input does not crash the run (EPIPE
   const r = await run(process.execPath, ['-e', 'process.exit(3)'], { input: Buffer.alloc(8 * 1024 * 1024, 65) });
   assert.equal(r.code, 3);
 });
+
+test('a foreign key to a stand-in for one of Supabase\'s own tables is expected, to any other view it is not', () => {
+  const { tolerated, other } = classifyLoadErrors(['referenced relation "users" is not a table', 'referenced relation "orders" is not a table'], SUPABASE_MANAGED_SCHEMAS);
+  assert.deepEqual(tolerated, ['foreign keys to auth.users']);
+  assert.deepEqual(other, ['referenced relation "orders" is not a table']);
+  assert.deepEqual(classifyLoadErrors(['referenced relation "users" is not a table'], []).tolerated, [], 'auth is in the backup, so its tables are yours');
+});
+
+test('stand-ins are made only for schemas the backup leaves out', () => {
+  assert.match(prepareSql({ roles: [], supabase: true, scope: { excludeSchemas: SUPABASE_MANAGED_SCHEMAS } }), /CREATE VIEW auth\.users AS/);
+  assert.doesNotMatch(prepareSql({ roles: [], supabase: true, scope: { excludeSchemas: ['storage'] } }), /CREATE VIEW auth\./);
+  assert.doesNotMatch(prepareSql({ roles: [], supabase: false, scope: { excludeSchemas: [] } }), /CREATE VIEW/);
+});

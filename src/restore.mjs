@@ -9,12 +9,40 @@ import { catalogSql, rowCountSql } from './catalog.mjs';
 // Roles every Supabase project has; dumps grant to them and set default privileges for them.
 export const SUPABASE_ROLES = ['anon', 'authenticated', 'service_role', 'authenticator', 'supabase_admin', 'supabase_auth_admin', 'supabase_storage_admin', 'supabase_realtime_admin', 'supabase_replication_admin', 'supabase_read_only_user', 'dashboard_user', 'pgbouncer'];
 
+// Supabase's own tables that policies and views in public often read. Without them, an app whose policy looks up
+// auth.users could never pass a restore test. They are empty views with Supabase's column names, outside the
+// checked schemas and never compared.
+const qi = (s) => `"${String(s).replace(/"/g, '""')}"`;
+const cols = (type, names) => names.split(' ').map((n) => [n, type]);
+export const STAND_INS = {
+  'auth.users': [
+    ...cols('uuid', 'instance_id id'), ...cols('varchar(255)', 'aud role email encrypted_password'), ...cols('timestamptz', 'email_confirmed_at invited_at'),
+    ...cols('varchar(255)', 'confirmation_token'), ...cols('timestamptz', 'confirmation_sent_at'), ...cols('varchar(255)', 'recovery_token'), ...cols('timestamptz', 'recovery_sent_at'),
+    ...cols('varchar(255)', 'email_change_token_new email_change'), ...cols('timestamptz', 'email_change_sent_at last_sign_in_at'), ...cols('jsonb', 'raw_app_meta_data raw_user_meta_data'),
+    ...cols('boolean', 'is_super_admin'), ...cols('timestamptz', 'created_at updated_at'), ...cols('text', 'phone'), ...cols('timestamptz', 'phone_confirmed_at'), ...cols('text', 'phone_change'),
+    ...cols('varchar(255)', 'phone_change_token'), ...cols('timestamptz', 'phone_change_sent_at confirmed_at'), ...cols('varchar(255)', 'email_change_token_current'), ...cols('smallint', 'email_change_confirm_status'),
+    ...cols('timestamptz', 'banned_until'), ...cols('varchar(255)', 'reauthentication_token'), ...cols('timestamptz', 'reauthentication_sent_at'), ...cols('boolean', 'is_sso_user'), ...cols('timestamptz', 'deleted_at'), ...cols('boolean', 'is_anonymous'),
+  ],
+  'auth.identities': [...cols('text', 'provider_id'), ...cols('uuid', 'user_id'), ...cols('jsonb', 'identity_data'), ...cols('text', 'provider'), ...cols('timestamptz', 'last_sign_in_at created_at updated_at'), ...cols('text', 'email'), ...cols('uuid', 'id')],
+  'auth.sessions': [...cols('uuid', 'id user_id'), ...cols('timestamptz', 'created_at updated_at'), ...cols('uuid', 'factor_id'), ...cols('timestamptz', 'not_after'), ...cols('timestamp', 'refreshed_at'), ...cols('text', 'user_agent'), ...cols('inet', 'ip'), ...cols('text', 'tag')],
+  'storage.buckets': [...cols('text', 'id name'), ...cols('uuid', 'owner'), ...cols('timestamptz', 'created_at updated_at'), ...cols('boolean', 'public avif_autodetection'), ...cols('bigint', 'file_size_limit'), ...cols('text[]', 'allowed_mime_types'), ...cols('text', 'owner_id')],
+  'storage.objects': [...cols('uuid', 'id'), ...cols('text', 'bucket_id name'), ...cols('uuid', 'owner'), ...cols('timestamptz', 'created_at updated_at last_accessed_at'), ...cols('jsonb', 'metadata'), ...cols('text[]', 'path_tokens'), ...cols('text', 'version owner_id'), ...cols('jsonb', 'user_metadata')],
+};
+const standInSql = () => Object.entries(STAND_INS).map(([name, list]) => `CREATE VIEW ${name} AS SELECT ${list.map(([c, t]) => `NULL::${t} AS ${qi(c)}`).join(', ')} WHERE false;`);
+
 // Load errors a plain PostgreSQL is expected to give for a Supabase or extension-using dump. Anything else fails
 // the restore test: a trigger, index or constraint of yours that didn't load is a backup problem.
 export function classifyLoadErrors(errors, excludeSchemas = []) {
   const tolerated = [];
   const other = [];
   for (const e of errors) {
+    // auth.users and the like are empty stand-in views in the throwaway database, and a foreign key can't point at a view.
+    const fk = /^referenced relation "([^"]+)" is not a table$/.exec(e);
+    if (fk && Object.keys(STAND_INS).some((n) => n.endsWith(`.${fk[1]}`) && excludeSchemas.includes(n.split('.')[0]))) {
+      const t = Object.keys(STAND_INS).find((n) => n.endsWith(`.${fk[1]}`));
+      tolerated.push(`foreign keys to ${t}`);
+      continue;
+    }
     const mentionsExcluded = excludeSchemas.some((s) => e.includes(`"${s}.`) || e.includes(` ${s}.`) || e.includes(`(${s}.`) || e.includes(`schema "${s}"`));
     const ok =
       mentionsExcluded ||
@@ -27,7 +55,6 @@ export function classifyLoadErrors(errors, excludeSchemas = []) {
   return { tolerated, other };
 }
 
-const qi = (s) => `"${String(s).replace(/"/g, '""')}"`;
 
 // Roles the backup's grants, owners and policies name, created without passwords and without login.
 // Supabase's auth helpers (auth.uid(), auth.role(), auth.jwt(), auth.email()) as stand-ins, so policies that
@@ -54,6 +81,9 @@ export function prepareSql(manifest) {
       `DO $$ BEGIN CREATE EXTENSION IF NOT EXISTS pgcrypto WITH SCHEMA extensions; EXCEPTION WHEN others THEN NULL; END $$;`,
       `DO $$ BEGIN CREATE EXTENSION IF NOT EXISTS "uuid-ossp" WITH SCHEMA extensions; EXCEPTION WHEN others THEN NULL; END $$;`,
     );
+    // Only for schemas the backup leaves out: a stand-in must never sit where one of the backup's own tables goes.
+    const out = manifest.scope?.excludeSchemas || [];
+    lines.push(...standInSql().filter((_, i) => out.includes(Object.keys(STAND_INS)[i].split('.')[0])));
   }
   return lines.join('\n') + '\n';
 }

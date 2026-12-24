@@ -1,6 +1,6 @@
 # Snapshot threat model
 
-_22 Dec 2026, version 0.1.0._
+_22 Dec 2026, version 0.1.1._
 
 Snapshot runs on the owner's computer or in the owner's CI. It reads one database, writes encrypted files to
 storage the owner chooses, and starts throwaway databases for restore tests. Priberry runs nothing and receives
@@ -35,7 +35,7 @@ nothing.
 | T12 | S3 credentials leak or requests are altered in transit | SigV4 with the payload's SHA-256 signed; HTTPS only (plain http only to localhost); refusals show the S3 error code, never the response body | `sigv4.test.mjs` (AWS's four published examples); `s3.test.mjs` (a fake S3 that checks every signature and hash; a 403 whose body contains the secret doesn't leak it) |
 | T13 | A malicious or broken archive inside a valid envelope | Only the key holder can make one. The reader still caps name, meta and frame sizes | `archive.test.mjs` |
 | T14 | Storage download follows a redirect to another host with the service-role key | `redirect: 'error'` on every Storage request; https only | not tested against real Supabase |
-| T16 | A restore test passes although parts of the backup didn't load | Load errors are classified: only ones naming Supabase's own schemas, unavailable extensions, newer-server settings or Supabase's built-in roles are expected; any other failed statement fails the test | `restore-guard.test.mjs`; a mutation that tolerates everything fails it. Integration: a foreign key to `auth.users` is listed as expected and the test still passes |
+| T16 | A restore test passes although parts of the backup didn't load | Load errors are classified: only ones naming Supabase's own schemas, unavailable extensions, newer-server settings or Supabase's built-in roles are expected; any other failed statement fails the test | `restore-guard.test.mjs`; a mutation that tolerates everything fails it. Integration: a foreign key to `auth.users` is listed as expected and the test still passes. A foreign key to a stand-in view is expected only when that schema is left out of the backup |
 | T17 | Owner-written objects on Supabase's own tables (policies on `storage.objects`, triggers on `auth.users`) silently missing from backups | Listed by name in the manifest, the backup output and the verify output as NOT IN THIS BACKUP | Integration (a policy on `storage.objects`, the sign-up trigger on `auth.users`) |
 | T15 | The key is lost | Can't be mitigated by Snapshot; `keygen` says to keep a second copy, never overwrites a key file, and warns when the key file is readable by others | `cli.test.mjs` (0600, no overwrite, key never printed) |
 

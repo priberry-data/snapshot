@@ -2,6 +2,8 @@
 // grants, functions and the roles they name. Read inside a READ ONLY transaction, stored encrypted in the
 // backup ("manifest.json"), and compared with the same reading of the restored copy.
 
+import { canonicalCondition } from './expr.mjs';
+
 // Schemas Supabase runs for you. Snapshot doesn't back them up by default: they come with every Supabase
 // project and can't be restored into one anyway. (auth.users is the exception owners care about; see --with-auth.)
 export const SUPABASE_MANAGED_SCHEMAS = [
@@ -221,7 +223,7 @@ export function compareManifests(source, restored, { dumpCounts = {}, restoredCo
     rlsLost.length ? `row-level security is off on ${rlsLost.length} tables where the source had it on` : `row-level security is still on for all ${rlsOn} tables that had it`,
     rlsLost);
 
-  const pol = (p) => JSON.stringify([p.schema, p.table, p.name, p.permissive, [...(p.roles || [])].sort(), p.cmd, norm(p.qual), norm(p.with_check)]);
+  const pol = (p) => JSON.stringify([p.schema, p.table, p.name, p.permissive, [...(p.roles || [])].sort(), p.cmd, canonicalCondition(p.qual), canonicalCondition(p.with_check)]);
   const diff = (a, b, f) => {
     const sb = new Set(b.map(f));
     return a.filter((x) => !sb.has(f(x)));
