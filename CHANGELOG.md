@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.1 (not released yet)
+## 0.1.1 (25 December 2026)
 
 - Fixed: an app whose policies or views read `auth.users` could never pass the restore test, though its backup was fine.
   The throwaway database now has empty stand-ins for Supabase's own tables.
