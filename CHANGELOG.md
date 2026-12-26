@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (not released)
+## 0.2.0 (26 December 2026)
 
 - New: `snapshot export --from <where> --out <new folder>` gets your data back. It writes the backup as plain SQL files
   with step-by-step `psql` commands. Until now Snapshot could test and search a backup but had no way to hand it over.
