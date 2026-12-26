@@ -1,7 +1,7 @@
 // Finds the official PostgreSQL programs (pg_dump, psql, initdb, pg_ctl, postgres) on Mac, Windows and Linux.
 // Snapshot never reimplements pg_dump; if it is missing, it says how to install it.
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join, delimiter } from 'node:path';
+import { join, delimiter, basename } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { redact, SnapshotError } from './redact.mjs';
 
@@ -40,9 +40,15 @@ export function candidateDirs(env = process.env) {
   return [...new Set(dirs)];
 }
 
-export function programVersion(path) {
+// Programs that are there but didn't answer in time (a very busy computer): "not found" would send people to
+// install something they already have.
+const slow = new Set();
+
+export function programVersion(path, timeout = 15000) {
   try {
-    const r = spawnSync(path, ['--version'], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+    const r = spawnSync(path, ['--version'], { encoding: 'utf8', timeout, windowsHide: true });
+    if (r.error?.code === 'ETIMEDOUT') slow.add(path);
+    else slow.delete(path);
     const m = /(\d+)(?:\.(\d+))?/.exec(String(r.stdout || ''));
     if (!m) return null;
     return { major: Number(m[1]), minor: Number(m[2] || 0), text: String(r.stdout).trim() };
@@ -52,13 +58,13 @@ export function programVersion(path) {
 }
 
 // Every copy of `name` found, newest major first. SNAPSHOT_PG_BIN wins when it has one.
-export function findAll(name, env = process.env) {
+export function findAll(name, env = process.env, timeoutMs) {
   const found = [];
   for (const d of candidateDirs(env)) {
     const p = join(d, exe(name));
     try {
       if (existsSync(p) && statSync(p).isFile()) {
-        const v = programVersion(p);
+        const v = programVersion(p, timeoutMs);
         if (v && !found.some((f) => f.path === p)) found.push({ path: p, ...v, fromOverride: d === env.SNAPSHOT_PG_BIN });
       }
     } catch {}
@@ -67,7 +73,7 @@ export function findAll(name, env = process.env) {
 }
 
 // The newest copy whose major is at least minMajor (pg_dump must not be older than the server).
-export function findProgram(name, { minMajor = 0, sameDirAs, env = process.env } = {}) {
+export function findProgram(name, { minMajor = 0, sameDirAs, env = process.env, timeoutMs } = {}) {
   if (sameDirAs) {
     const p = join(sameDirAs, exe(name));
     if (existsSync(p)) {
@@ -75,7 +81,7 @@ export function findProgram(name, { minMajor = 0, sameDirAs, env = process.env }
       if (v) return { path: p, ...v };
     }
   }
-  const all = findAll(name, env);
+  const all = findAll(name, env, timeoutMs);
   return all.find((f) => f.major >= minMajor) || null;
 }
 
@@ -102,6 +108,8 @@ export function requireProgram(name, opts = {}) {
   const msg = older
     ? `Found ${name} ${older.major}, but this database runs PostgreSQL ${opts.minMajor}. ${name} has to be the same version or newer.`
     : `${name} was not found.`;
+  const stuck = older ? null : [...slow].find((f) => basename(f) === exe(name));
+  if (stuck) throw new SnapshotError(`${name} is installed (${stuck}) but didn't answer in time.`, { code: `no-${name}`, hint: 'This computer may be very busy. Close some programs and run Snapshot again.', exitCode: 3 });
   throw new SnapshotError(msg, { code: `no-${name}`, hint: installHint(name, opts.minMajor), exitCode: 3 });
 }
 

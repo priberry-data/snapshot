@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: on a very busy computer, `pg_dump` or `psql` could be reported as not found when it was only slow to answer.
+
 ## 0.2.0 (26 December 2026)
 
 - New: `snapshot export --from <where> --out <new folder>` gets your data back. It writes the backup as plain SQL files
