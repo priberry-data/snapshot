@@ -1,6 +1,9 @@
 # Snapshot
 
-**Backups of your app's database that you can open, search and restore, and a restore test that tells you whether they actually load.**
+**Backups of your app's database that you can search, and a restore test that tells you whether they actually load.**
+
+> **Know this first (0.1.1):** Snapshot can test and search a backup, but it has no command yet that writes your data back
+> out. That command, `snapshot export`, is built and comes in 0.2.0. Until then, don't make Snapshot your only backup.
 
 ```bash
 npx @priberry/snapshot doctor     # what it can find on this computer
