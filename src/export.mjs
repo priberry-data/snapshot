@@ -60,8 +60,12 @@ export function howToRestore({ manifest, backup, withAuth, storage }) {
     `You need psql from PostgreSQL ${major} or newer. Snapshot itself is not needed.`,
     '',
     `Restore into a NEW, EMPTY ${supabase ? 'Supabase project' : 'database'}, not over the one your app uses. Check the data there, then point your app at it.`,
-    'Run these from inside this folder. Replace NEW_DATABASE_URL with the new database\'s connection string',
-    `(Mac or Linux: "$NEW_DATABASE_URL"; Windows PowerShell: "$env:NEW_DATABASE_URL")${supabase ? ', the direct or session pooler one on port 5432' : ''}.`,
+    `First, tell this terminal the new database's connection string${supabase ? ' (the direct or session pooler one, port 5432)' : ''}:`,
+    '',
+    "     Mac or Linux:        export NEW_DATABASE_URL='postgresql://...'",
+    "     Windows PowerShell:  $env:NEW_DATABASE_URL='postgresql://...'   (and write $env:NEW_DATABASE_URL in the commands below)",
+    '',
+    'Then run these from inside this folder:',
     '',
   ];
   let n = 1;
