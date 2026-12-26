@@ -9,6 +9,7 @@ import { openStore } from './storage/index.mjs';
 import { runBackup } from './backup.mjs';
 import { runVerify, describeOutside } from './verify.mjs';
 import { runFind } from './find.mjs';
+import { runExport } from './export.mjs';
 import { scheduleText } from './schedule.mjs';
 import { loadRecords, recordKey, testStatus, stateDir } from './state.mjs';
 import { newestFirst } from './names.mjs';
@@ -24,6 +25,8 @@ with a restore test that shows whether a backup actually loads.
   snapshot verify --from <where>        restore the newest backup into a throwaway Postgres and compare
   snapshot list --from <where>          the backups there, and which ones passed a restore test
   snapshot find <text> --from <where>   search inside the backups (decrypted in memory only)
+  snapshot export --from <where> --out <new folder>
+                                        get your data back: plain SQL files you restore with psql, and how to
   snapshot schedule --to <where>        print a GitHub Actions, crontab and Windows Task Scheduler setup
   snapshot doctor                       what Snapshot can find on this computer
 
@@ -38,6 +41,7 @@ backup options:  --with-storage [--storage-max-mb 1024] [--bucket <name>]...  co
                  --schema <s>... --exclude-schema <s>...
                  --keep-daily 7 --keep-weekly 4 --keep-monthly 6 | --no-prune
 verify options:  --backup <name>  --engine docker|local
+export options:  --backup <name>   (writes decrypted files; connects to no database)
 find options:    --table <t>  --column <c> (exact value)  --backup <name>  --limit <n backups>  --max <n>  --case-sensitive
 Everywhere:      --json  --quiet
 
@@ -229,6 +233,17 @@ function wordsFind(r) {
   return lines.join('\n');
 }
 
+function wordsExport(r) {
+  const lines = [`Your data from ${r.backup} is in ${r.out}`];
+  lines.push(`  taken:    ${when(r.source.created)} from PostgreSQL ${r.source.server}${r.source.supabase ? ' (Supabase)' : ''}: ${plural(r.tables, 'table or view', 'tables and views')}, ${plural(r.rows, 'row')}`);
+  lines.push(`  files:    ${r.files.map((f) => `${f.file} (${humanSize(f.size)})`).join(', ')}, roles.sql`);
+  if (r.storage) lines.push(`  storage:  ${plural(r.storage.files, 'file')} (${humanSize(r.storage.bytes)})${r.storage.renamed ? `, ${r.storage.renamed} renamed (see storage-files.json)` : ''}`);
+  for (const n of r.notes) lines.push(`  note: ${n}`);
+  lines.push('', 'These files are NOT encrypted. Delete the folder when you are done with it.');
+  lines.push(`Next: open ${resolve(r.out, 'HOW-TO-RESTORE.txt')}. Restore into a new, empty database first.`);
+  return lines.join('\n');
+}
+
 function wordsDoctor(r) {
   const t = (list) => (list.length ? list.map((x) => `${x.version} (${x.path})`).join('\n              ') : 'not found');
   return [
@@ -307,6 +322,10 @@ Without this file, nobody can open the backups, including you and Priberry.`);
       );
       if (result.results.some((x) => x.status !== 'searched')) code = 1;
       if (!json) write(wordsFind(result));
+    } else if (cmd === 'export') {
+      const store = storeToRead(v.from || v.to, env);
+      result = await runExport({ keyFile: v['key-file'], backup: v.backup, out: v.out }, { store, env, log });
+      if (!json) write(wordsExport(result));
     } else if (cmd === 'schedule') {
       let hour = 3;
       let minute = 17;
@@ -344,6 +363,7 @@ Without this file, nobody can open the backups, including you and Priberry.`);
       if (hint) stderr.write(redact(hint) + '\n');
       if (cmd === 'verify') stderr.write('Restore test: not tested.\n');
       if (cmd === 'backup') stderr.write('No backup was written.\n');
+      if (cmd === 'export') stderr.write('Nothing was exported.\n');
     }
     return exitCode;
   }

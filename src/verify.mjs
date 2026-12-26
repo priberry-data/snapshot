@@ -29,7 +29,7 @@ export async function pickBackup(store, name) {
     return b;
   }
   const newest = newestFirst(list.map((b) => b.name))[0];
-  if (!newest) throw new SnapshotError(`No backups in ${store.describe()}. Nothing to test.`, { code: 'no-backups' });
+  if (!newest) throw new SnapshotError(`No backups in ${store.describe()}. Make one with: snapshot backup --to <where>`, { code: 'no-backups' });
   return list.find((b) => b.name === newest);
 }
 

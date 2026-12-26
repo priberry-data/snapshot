@@ -4,12 +4,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, dirname } from 'node:path';
 import { findProgram, run } from '../src/pgtools.mjs';
 import { localServers, dockerAvailable, startThrowaway, throwawayEnv, chooseEngine, RESTORE_DB } from '../src/throwaway.mjs';
 import { libpqEnv, parseConnectionString } from '../src/pgconn.mjs';
 import { backupName } from '../src/names.mjs';
-import { tmp, rm, baseEnv, runMain } from './helpers.mjs';
+import { tmp, rm, baseEnv, runMain, isWin } from './helpers.mjs';
 
 const env0 = process.env;
 const pgDump = findProgram('pg_dump', { env: env0 });
@@ -133,6 +133,52 @@ test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout
       assert.equal(l.backups.find((x) => x.name === tampered).restoreTest.status, 'not tested');
       assert.equal(l.backups.find((x) => x.name === first).restoreTest.status, 'passed');
     });
+
+    // The proof that matters: follow HOW-TO-RESTORE.txt word for word on a second, empty database, without Snapshot.
+    for (const mode of ['plain', 'supabase']) {
+      await t.test(`export, then restore by the instructions into a new database (${mode})`, { skip: isWin ? 'the steps are run through sh' : false }, async () => {
+        const where = join(d, `for-export-${mode}`);
+        const mine = join(d, `mine-${mode}`);
+        const flags = mode === 'supabase' ? ['--supabase', '--with-auth'] : [];
+        const b = await runMain(['backup', '--to', where, '--key-file', key, ...flags, '--json'], env);
+        assert.equal(b.code, 0, b.stdout + b.stderr);
+        const x = await runMain(['export', '--from', where, '--key-file', key, '--out', mine, '--json'], env);
+        assert.equal(x.code, 0, x.stdout + x.stderr);
+        const target = await startThrowaway({ engine, psql: psql.path });
+        try {
+          const sql = async (h, q) => {
+            const r = await run(psql.path, ['-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1'], { env: throwawayEnv(h), input: q });
+            assert.equal(r.code, 0, r.stderr);
+            return r.stdout.trim();
+          };
+          // What a new Supabase project already has, as far as this app uses it.
+          if (mode === 'supabase') await sql(target, "CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY, email varchar(255)); CREATE TABLE auth.identities (id uuid); CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;");
+          const steps = readFileSync(join(mine, 'HOW-TO-RESTORE.txt'), 'utf8').split('\n').filter((l) => l.startsWith('     psql ')).map((l) => l.trim());
+          assert.deepEqual(steps.map((l) => /-f (\S+)/.exec(l)[1]), mode === 'supabase' ? ['roles.sql', 'auth-data.sql', 'database.sql'] : ['roles.sql', 'database.sql']);
+          const url2 = `postgresql://postgres:${encodeURIComponent(target.password)}@127.0.0.1:${target.port}/${RESTORE_DB}`;
+          for (const line of steps) {
+            const r = await run('/bin/sh', ['-c', `cd "$MINE" && ${line}`], { env: baseEnv({ MINE: mine, NEW_DATABASE_URL: url2, PATH: `${dirname(psql.path)}:/usr/bin:/bin` }), timeoutMs: 120000 });
+            assert.equal(r.code, 0, `${line}\n${r.stderr}`);
+          }
+          if (mode === 'supabase') assert.equal(readFileSync(join(mine, 'errors.txt'), 'utf8').split('\n').filter((l) => /ERROR/.test(l) && !/schema "public" already exists/.test(l)).join('\n'), '');
+          // Same rows, same rules, same functions, and the rows themselves are identical.
+          const inScope = "n.nspname NOT IN ('pg_catalog','information_schema','auth','storage') AND n.nspname !~ '^pg_'";
+          for (const q of [
+            'SELECT md5(string_agg(o::text, chr(10) ORDER BY id)), count(*) FROM public.orders o',
+            `SELECT n.nspname, c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${inScope} AND c.relkind IN ('r','v','S','i') ORDER BY 1,2`,
+            "SELECT schemaname, tablename, policyname, cmd, roles::text FROM pg_policies WHERE schemaname NOT IN ('auth','storage') ORDER BY 1,2,3",
+            `SELECT n.nspname, p.proname, md5(p.prosrc) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE ${inScope} ORDER BY 1,2`,
+            `SELECT n.nspname, k.conname, k.contype FROM pg_constraint k JOIN pg_namespace n ON n.oid = k.connamespace WHERE ${inScope} ORDER BY 1,2`,
+          ]) {
+            const want = await sql(source, q);
+            assert.ok(want.length > 5, q);
+            assert.equal(await sql(target, q), want, q);
+          }
+        } finally {
+          await target.stop();
+        }
+      });
+    }
 
     await t.test('the source was not changed', async () => {
       const r = await run(psql.path, ['-X', '-A', '-t', '-q', '-c', "select count(*) from pg_tables where schemaname not in ('pg_catalog','information_schema')"], { env: throwawayEnv(source) });

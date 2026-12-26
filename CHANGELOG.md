@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0 (not released)
+
+- New: `snapshot export --from <where> --out <new folder>` gets your data back. It writes the backup as plain SQL files
+  with step-by-step `psql` commands. Until now Snapshot could test and search a backup but had no way to hand it over.
+- package.json has search words for npm.
+
 ## 0.1.1 (25 December 2026)
 
 - Fixed: an app whose policies or views read `auth.users` could never pass the restore test, though its backup was fine.

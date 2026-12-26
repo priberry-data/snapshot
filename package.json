@@ -1,6 +1,6 @@
 {
   "name": "@priberry/snapshot",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Encrypted backups of a Postgres or Supabase database to your own storage, with a restore test that proves they load.",
   "keywords": [
     "supabase",

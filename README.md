@@ -148,6 +148,26 @@ only ever deletes files with its own backup names, and only after the new backup
 file is cut into 64 KiB chunks sealed in the STREAM construction that age and Tink use, so a changed, reordered or
 cut-short backup is detected. A wrong key is named as a wrong key. In CI, `SNAPSHOT_KEY` can hold the key itself.
 
+## Get your data back
+
+```
+snapshot export --from ./backups --out ./my-data
+```
+
+This opens the newest backup (or `--backup <name>`) and writes ordinary files to a new folder: `database.sql` (what
+`pg_dump` wrote, unchanged), `roles.sql`, `auth-data.sql` if the backup has sign-in users, your stored files, and
+`HOW-TO-RESTORE.txt` with the exact `psql` commands in order. After that you don't need Snapshot.
+
+- **It connects to no database.** You run the commands, into a new, empty database. Check the data there before you
+  point your app at it.
+- **These files are not encrypted.** Only you can read the folder on a Mac or Linux, and git ignores it. Delete it when you are done.
+- **All or nothing.** The folder appears only after the whole backup was read and checked. If any part is damaged,
+  nothing is left behind. It never overwrites a folder that has something in it.
+
+Try it once before you need it. Our tests follow `HOW-TO-RESTORE.txt` word for word on a second PostgreSQL and compare
+the rows, row-level security, policies, functions and constraints with the original. It has not been tried on a real
+Supabase project yet.
+
 ## Restore test
 
 `snapshot verify --from <where>` takes the newest backup (or `--backup <name>`) and:
@@ -200,8 +220,8 @@ GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup 
 
 - **It is not point-in-time recovery.** A backup is the database at one moment. Anything written after it is not
   in it.
-- **It doesn't restore into your live project.** That is on purpose. To restore for real, use `psql` with the
-  dump yourself (export is not built yet; see below) or Supabase's own tools.
+- **It doesn't restore into your live project.** That is on purpose. `snapshot export` writes the files and the steps;
+  you run them with `psql`, into a new database.
 - **Roles come back without passwords.** Logins for custom roles have to be set again.
 - **The restore test is a plain PostgreSQL, not Supabase.** Supabase's own schemas, extensions like `pg_graphql`
   and `pgsodium`, and `auth` itself are not in it. Sign-in users copied with `--with-auth` are not restore-tested.
@@ -216,7 +236,7 @@ GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup 
 - **Not tried against a real Supabase project yet**, including the pooler's handling of the read-only session
   setting (Snapshot retries without it if refused; the catalog and `pg_dump` still read in read-only transactions).
 - **The Docker path for restore tests has not been run yet**; local PostgreSQL programs were.
-- **Not built yet:** Google Drive, `snapshot export` (write a decrypted dump to a folder you choose), `age` or
+- **Not built yet:** Google Drive, `age` or
   `openssl` as other ciphers, multipart upload.
 - **If you lose the key, the backups can't be opened.** Nobody can recover it.
 
@@ -228,6 +248,7 @@ snapshot backup --to <where> [--with-storage] [--with-auth] [--schema s] [--excl
 snapshot verify --from <where> [--backup <name>] [--engine docker|local]
 snapshot list   --from <where>
 snapshot find   <text> --from <where> [--table t] [--column c] [--backup name] [--limit n] [--max n] [--case-sensitive]
+snapshot export --from <where> --out <new folder> [--backup <name>]
 snapshot schedule --to <where> [--at 03:17]
 snapshot doctor
 ```
