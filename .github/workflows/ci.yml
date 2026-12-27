@@ -76,11 +76,3 @@ jobs:
         run: |
           node --test --test-reporter=spec test/integration.test.mjs | tee out.log
           grep -q "skipped 0" out.log
-      - name: TEMPORARY what plain docker rm -f leaves
-        run: |
-          for f in "-f" "-f -v"; do
-            before=$(docker volume ls -q | wc -l)
-            docker run -d --rm --name probe -e POSTGRES_PASSWORD=x postgres:18-alpine >/dev/null; sleep 6
-            docker rm $f probe >/dev/null; sleep 3
-            echo "PROBE docker rm $f: volumes left $(( $(docker volume ls -q | wc -l) - before ))"
-          done
