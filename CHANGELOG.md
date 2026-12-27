@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Fixed: a restore test in Docker removed its container but could leave the container's data volume, with the restored data in
+  it, on the computer. The volume now goes too. To see volumes left by earlier versions: `docker volume ls -f dangling=true`
+  (other programs' volumes show there as well, so look before you remove any).
+- The restore steps work in Windows PowerShell exactly as written, and are tested there.
+- Fixed: in a Windows terminal, `roles.sql` could garble role names with accents.
 - Fixed: on a very busy computer, `pg_dump` or `psql` could be reported as not found when it was only slow to answer.
 
 ## 0.2.0 (26 December 2026)

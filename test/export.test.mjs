@@ -111,6 +111,7 @@ test('never overwrites, needs --out, and a wrong key writes nothing', async () =
 
 test('roles: quoted, no passwords, no login, Supabase\'s own left out', () => {
   const sql = rolesSql(manifest);
+  assert.match(sql, /^SET client_encoding = 'UTF8';$/m); // psql in a Windows terminal would read the file as WIN1252
   assert.match(sql, /CREATE ROLE "app""x" INHERIT NOLOGIN/);
   assert.match(sql, /GRANT "authenticated" TO "app""x";/);
   assert.doesNotMatch(sql, /CREATE ROLE "anon"/);

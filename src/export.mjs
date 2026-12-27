@@ -32,7 +32,7 @@ export function safeRelative(bucket, path) {
 // The roles the backup names, without passwords and without login: psql needs them before the grants.
 export function rolesSql(manifest) {
   const own = (manifest.roles || []).filter((r) => r.name !== 'postgres' && !(manifest.supabase && SUPABASE_ROLES.includes(r.name)));
-  const lines = ['-- Roles this database\'s grants and policies name. A backup never holds passwords, so none of these can log in yet.'];
+  const lines = ['-- Roles this database\'s grants and policies name. A backup never holds passwords, so none of these can log in yet.', "SET client_encoding = 'UTF8';"];
   if (!own.length) lines.push('-- None besides the ones every such database already has.');
   for (const r of own) {
     const attrs = [r.inherit === false ? 'NOINHERIT' : 'INHERIT', r.createrole ? 'CREATEROLE' : '', r.createdb ? 'CREATEDB' : '', r.bypassrls ? 'BYPASSRLS' : '', 'NOLOGIN'].filter(Boolean).join(' ');
@@ -63,7 +63,7 @@ export function howToRestore({ manifest, backup, withAuth, storage }) {
     `First, tell this terminal the new database's connection string${supabase ? ' (the direct or session pooler one, port 5432)' : ''}:`,
     '',
     "     Mac or Linux:        export NEW_DATABASE_URL='postgresql://...'",
-    "     Windows PowerShell:  $env:NEW_DATABASE_URL='postgresql://...'   (and write $env:NEW_DATABASE_URL in the commands below)",
+    "     Windows PowerShell:  $NEW_DATABASE_URL='postgresql://...'",
     '',
     'Then run these from inside this folder:',
     '',

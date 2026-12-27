@@ -50,3 +50,29 @@ jobs:
           cd "$d" && echo '{"private":true}' > package.json
           npm install --ignore-scripts --no-audit --no-fund ./*.tgz
           npx --no-install snapshot doctor
+
+  # What an owner without PostgreSQL server programs gets: the restore test in Docker, and nothing left behind.
+  docker:
+    name: Restore test in Docker (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Tests against PostgreSQL in Docker
+        env:
+          SNAPSHOT_TEST_DOCKER: "1"
+          SNAPSHOT_TEST_ENGINE: docker
+        run: |
+          node --test --test-reporter=spec test/integration.test.mjs | tee out.log
+          grep -q "skipped 0" out.log

@@ -141,15 +141,16 @@ export async function startThrowaway({ engine, psql, log = () => {} }) {
     const env = { ...process.env, POSTGRES_PASSWORD: password };
     const r = await run('docker', ['run', '-d', '--rm', '--name', name, '--label', 'priberry.snapshot=throwaway', '-e', 'POSTGRES_PASSWORD', '-p', '127.0.0.1::5432', '--memory', '512m', image, '-c', 'fsync=off', '-c', 'shared_buffers=32MB', '-c', 'max_connections=20'], { env, timeoutMs: 600000 });
     if (r.code !== 0) throw failure('docker run for the throwaway database', r);
+    // -v: the image keeps its data in a volume of its own, and the restored data must not outlive the container.
     handle.stop = async () => {
       if (handle.stopped) return;
       handle.stopped = true;
-      spawnSync('docker', ['rm', '-f', name], { timeout: 60000, windowsHide: true, stdio: 'ignore' });
+      spawnSync('docker', ['rm', '-f', '-v', name], { timeout: 60000, windowsHide: true, stdio: 'ignore' });
     };
     handle.undoCleanup = onCleanup(() => {
       if (!handle.stopped) {
         handle.stopped = true;
-        spawnSync('docker', ['rm', '-f', name], { timeout: 30000, windowsHide: true, stdio: 'ignore' });
+        spawnSync('docker', ['rm', '-f', '-v', name], { timeout: 30000, windowsHide: true, stdio: 'ignore' });
       }
     });
     const p = await run('docker', ['port', name, '5432/tcp'], { timeoutMs: 30000 });

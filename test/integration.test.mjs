@@ -4,7 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
-import { join, dirname } from 'node:path';
+import { join, dirname, delimiter } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { findProgram, run } from '../src/pgtools.mjs';
 import { localServers, dockerAvailable, startThrowaway, throwawayEnv, chooseEngine, RESTORE_DB } from '../src/throwaway.mjs';
 import { libpqEnv, parseConnectionString } from '../src/pgconn.mjs';
@@ -16,11 +17,15 @@ const pgDump = findProgram('pg_dump', { env: env0 });
 const psql = findProgram('psql', { env: env0 });
 const locals = localServers(env0);
 const docker = env0.SNAPSHOT_TEST_DOCKER === '1' && dockerAvailable();
+// SNAPSHOT_TEST_ENGINE=docker runs the source and every restore in Docker, as an owner without a local server does.
+const prefer = env0.SNAPSHOT_TEST_ENGINE || (locals.length ? 'local' : 'docker');
+const dockerList = (...args) => String(spawnSync('docker', args, { encoding: 'utf8' }).stdout || '').split(/\s+/).filter(Boolean).sort();
 const why = !pgDump || !psql ? 'needs pg_dump and psql (none found)' : !locals.length && !docker ? 'needs local PostgreSQL server programs, or Docker with SNAPSHOT_TEST_DOCKER=1' : false;
 
 const SETUP = `
 CREATE ROLE app_user NOLOGIN;
 CREATE ROLE app_admin NOLOGIN;
+CREATE ROLE "équipe" NOLOGIN;
 GRANT app_user TO app_admin;
 CREATE SCHEMA auth;
 CREATE TABLE auth.users (id uuid PRIMARY KEY, email varchar(255));
@@ -38,6 +43,7 @@ CREATE POLICY "sane orders" ON public.orders FOR INSERT TO app_user WITH CHECK (
 CREATE POLICY "known people" ON public.orders FOR DELETE TO app_user USING (EXISTS (SELECT 1 FROM auth.users u WHERE u.id = auth.uid() AND u.email LIKE '%@example.com'));
 CREATE VIEW public.people AS SELECT u.id, u.email FROM auth.users u;
 REVOKE ALL ON public.orders FROM PUBLIC;
+GRANT SELECT ON public.orders TO "équipe";
 GRANT SELECT ON public.orders TO app_user;
 GRANT SELECT, INSERT, UPDATE ON public.orders TO app_admin;
 CREATE TABLE public.notes (id serial PRIMARY KEY, body text);
@@ -61,7 +67,8 @@ GRANT USAGE ON SCHEMA public TO app_user;
 
 test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout: 900000 }, async (t) => {
   const d = tmp('e2e');
-  const engine = chooseEngine({ sourceMajor: pgDump.major, prefer: locals.length ? 'local' : 'docker', env: env0 });
+  const volumes = prefer === 'docker' ? dockerList('volume', 'ls', '-q') : [];
+  const engine = chooseEngine({ sourceMajor: pgDump.major, prefer, env: env0 });
   const source = await startThrowaway({ engine, psql: psql.path });
   try {
     const s = await run(psql.path, ['-X', '-q', '-v', 'ON_ERROR_STOP=1'], { env: throwawayEnv(source), input: SETUP, timeoutMs: 120000 });
@@ -97,9 +104,10 @@ test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout
     });
 
     await t.test('verify passes and says what it checked', async () => {
-      const r = await runMain(['verify', '--from', out, '--key-file', key, '--json'], env);
+      const r = await runMain(['verify', '--from', out, '--key-file', key, '--engine', prefer, '--json'], env);
       const j = JSON.parse(r.stdout);
       assert.equal(j.result, 'pass', JSON.stringify(j, null, 1));
+      assert.equal(j.engine.kind, prefer);
       assert.equal(r.code, 0);
       assert.deepEqual(j.checks.map((c) => [c.name, c.ok]), [['load', true], ['tables', true], ['rows', true], ['rls', true], ['policies', true], ['grants', true], ['other-grants', true], ['functions', true]]);
       assert.ok(j.loadErrors.some((e) => e.includes('auth.users')), JSON.stringify(j.loadErrors)); // the profiles foreign key: expected, listed
@@ -136,7 +144,7 @@ test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout
 
     // The proof that matters: follow HOW-TO-RESTORE.txt word for word on a second, empty database, without Snapshot.
     for (const mode of ['plain', 'supabase']) {
-      await t.test(`export, then restore by the instructions into a new database (${mode})`, { skip: isWin ? 'the steps are run through sh' : false }, async () => {
+      await t.test(`export, then restore by the instructions into a new database (${mode})`, async () => {
         const where = join(d, `for-export-${mode}`);
         const mine = join(d, `mine-${mode}`);
         const flags = mode === 'supabase' ? ['--supabase', '--with-auth'] : [];
@@ -157,13 +165,23 @@ test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout
           assert.deepEqual(steps.map((l) => /-f (\S+)/.exec(l)[1]), mode === 'supabase' ? ['roles.sql', 'auth-data.sql', 'database.sql'] : ['roles.sql', 'database.sql']);
           const url2 = `postgresql://postgres:${encodeURIComponent(target.password)}@127.0.0.1:${target.port}/${RESTORE_DB}`;
           for (const line of steps) {
-            const r = await run('/bin/sh', ['-c', `cd "$MINE" && ${line}`], { env: baseEnv({ MINE: mine, NEW_DATABASE_URL: url2, PATH: `${dirname(psql.path)}:/usr/bin:/bin` }), timeoutMs: 120000 });
+            const dirs = [dirname(psql.path), env0.PATH || env0.Path].join(delimiter);
+            const r = isWin
+              ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `Set-Location -LiteralPath $env:MINE; $NEW_DATABASE_URL=$env:URL2; ${line}; exit $LASTEXITCODE`], { env: { ...baseEnv(), MINE: mine, URL2: url2, PATH: dirs, Path: dirs }, timeoutMs: 120000 })
+              : await run('/bin/sh', ['-c', `cd "$MINE" && ${line}`], { env: baseEnv({ MINE: mine, NEW_DATABASE_URL: url2, PATH: dirs }), timeoutMs: 120000 });
             assert.equal(r.code, 0, `${line}\n${r.stderr}`);
           }
-          if (mode === 'supabase') assert.equal(readFileSync(join(mine, 'errors.txt'), 'utf8').split('\n').filter((l) => /ERROR/.test(l) && !/schema "public" already exists/.test(l)).join('\n'), '');
+          if (mode === 'supabase') {
+            // Windows PowerShell writes UTF-16 and wraps long lines, so compare without white space.
+            const raw = readFileSync(join(mine, 'errors.txt'));
+            const text = raw.toString(raw[0] === 0xff && raw[1] === 0xfe ? 'utf16le' : 'utf8');
+            const flat = text.replace(/\s+/g, '');
+            assert.equal((flat.match(/ERROR:/g) || []).length, (flat.match(/ERROR:schema"public"alreadyexists/g) || []).length, text);
+          }
           // Same rows, same rules, same functions, and the rows themselves are identical.
           const inScope = "n.nspname NOT IN ('pg_catalog','information_schema','auth','storage') AND n.nspname !~ '^pg_'";
           for (const q of [
+            "SELECT has_table_privilege('équipe', 'public.orders', 'SELECT') || ' for équipe'",
             'SELECT md5(string_agg(o::text, chr(10) ORDER BY id)), count(*) FROM public.orders o',
             `SELECT n.nspname, c.relname, c.relkind, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE ${inScope} AND c.relkind IN ('r','v','S','i') ORDER BY 1,2`,
             "SELECT schemaname, tablename, policyname, cmd, roles::text FROM pg_policies WHERE schemaname NOT IN ('auth','storage') ORDER BY 1,2,3",
@@ -188,6 +206,11 @@ test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout
   } finally {
     await source.stop();
     rm(d);
+  }
+  // The restored data was in a container and its volume: neither may be left.
+  if (prefer === 'docker') {
+    assert.deepEqual(dockerList('ps', '-a', '-q', '--filter', 'label=priberry.snapshot=throwaway'), []);
+    assert.deepEqual(dockerList('volume', 'ls', '-q').filter((v) => !volumes.includes(v)), []);
   }
 });
 
