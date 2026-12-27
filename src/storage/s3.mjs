@@ -96,6 +96,11 @@ export function s3Store(url, { env = process.env, transport } = {}) {
     kind: 's3',
     where: `s3://${bucket}/${prefix}`,
     describe: () => `s3://${bucket}/${prefix}${endpointRaw ? ` at ${base.host}` : ''}`,
+    // Before a long dump: are there keys, and does the storage accept them? Listing is skipped for keys that may only write.
+    async ready({ list = true } = {}) {
+      need();
+      if (list) await this.list();
+    },
     async put(name, stream) {
       if (!isBackupName(name)) throw new SnapshotError('Refusing a non-backup name.', { code: 'bad-name' });
       // The stream is already encrypted. It is staged in a private temp folder so its size and SHA-256 are known for signing.
@@ -107,7 +112,11 @@ export function s3Store(url, { env = process.env, transport } = {}) {
         const size = statSync(file).size;
         if (size > MAX_PUT) throw new SnapshotError('The encrypted backup is over 5 GB, the most one S3 upload takes. Multipart upload is not built yet.', { code: 'too-large' });
         const sha256 = hash.digest('hex');
-        const res = await request('PUT', prefix + name, { headers: { 'content-length': String(size), 'content-type': 'application/octet-stream' }, body: createReadStream(file), payloadHash: sha256 });
+        // If the request ends early, the staged file goes while this stream may still be opening it: its error is ours to hold.
+        const body = createReadStream(file);
+        const unreadable = new Promise((_, reject) => body.on('error', reject));
+        unreadable.catch(() => {});
+        const res = await Promise.race([unreadable, request('PUT', prefix + name, { headers: { 'content-length': String(size), 'content-type': 'application/octet-stream' }, body, payloadHash: sha256 })]);
         await check(res, 'store the backup');
         res.resume();
         return { size, sha256 };

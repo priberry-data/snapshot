@@ -108,6 +108,10 @@ $trigger = New-ScheduledTaskTrigger -Daily -At ${String(hour).padStart(2, '0')}:
 # If the computer was off or on battery at that time, it still runs:
 $set     = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
 Register-ScheduledTask -TaskName "Priberry Snapshot backup" -Action $action -Trigger $trigger -Settings $set -Description "Daily database backup with Snapshot"
+# Sundays, a restore test (needs Docker or a local PostgreSQL):
+$test    = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '${winJob(`verify --from "${where}"`)}'
+$sunday  = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Sunday -At ${String(minute >= 30 ? (hour + 1) % 24 : hour).padStart(2, '0')}:${String((minute + 30) % 60).padStart(2, '0')}
+Register-ScheduledTask -TaskName "Priberry Snapshot restore test" -Action $test -Trigger $sunday -Settings $set -Description "Weekly restore test with Snapshot"
 # Try it now, then read the log:
 #   Start-ScheduledTask -TaskName "Priberry Snapshot backup"
 #   Get-Content "$env:LOCALAPPDATA\\priberry-snapshot\\task.log" -Tail 20`;

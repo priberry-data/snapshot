@@ -7,8 +7,11 @@
   pooler, and a backup that fails for this reason says so, on any computer.
 - **Fixed: the same setup could not back up PostgreSQL 18 or 19**, because it installed the tools of version 17. It now installs
   the newest. If you copied it before, print it again.
-- The GitHub setup now tests a restore every Sunday, and when you run it by hand, as the other two setups already did.
-- Our own tests now run the printed GitHub file, step by step, against real PostgreSQL 17 and 19 databases.
+- The GitHub and Windows setups now test a restore every Sunday, as the crontab already did. The GitHub one also does it when
+  you run it by hand.
+- Missing or refused storage keys are reported before the database is dumped, not after, and without a second, confusing error.
+- Our own tests now run the printed GitHub file, step by step, against real PostgreSQL 17 and 19
+  databases, and register and start the printed Windows task in the real Task Scheduler.
 
 ## 0.2.1 (27 December 2026)
 

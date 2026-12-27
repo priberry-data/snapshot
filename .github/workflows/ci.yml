@@ -119,9 +119,52 @@ jobs:
         run: |
           node bin/snapshot.mjs keygen --out "$RUNNER_TEMP/snapshot.key"
           export SECRET_SNAPSHOT_KEY="$(cat "$RUNNER_TEMP/snapshot.key")"
-          export SECRET_AWS_ACCESS_KEY_ID="$(node -p "import('./test/fakes/s3.mjs').then((m) => console.log(m.ACCESS)); ''" | tail -1)"
-          export SECRET_AWS_SECRET_ACCESS_KEY="$(node -p "import('./test/fakes/s3.mjs').then((m) => console.log(m.SECRET)); ''" | tail -1)"
+          export SECRET_AWS_ACCESS_KEY_ID="$(node --input-type=module -e "console.log((await import('$PWD/test/fakes/s3.mjs')).ACCESS)")"
+          export SECRET_AWS_SECRET_ACCESS_KEY="$(node --input-type=module -e "console.log((await import('$PWD/test/fakes/s3.mjs')).SECRET)")"
           node bin/snapshot.mjs schedule --to s3://bkt/app --json | node -e 'let s="";process.stdin.on("data",(d)=>s+=d).on("end",()=>process.stdout.write(JSON.parse(s).githubActions))' > printed.yml
           ruby scripts/run-printed-workflow.rb printed.yml "$PWD/$(npm pack --silent)" 2>&1 | tee out.log
           grep -q "the printed workflow works" out.log
           grep -qi "restore test" out.log
+
+  printed-windows-task:
+    name: The printed Windows task, in Task Scheduler
+    runs-on: windows-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          package-manager-cache: false
+      - name: Register both printed tasks, start them, and read their log
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tgz = npm pack --silent
+          npm install -g ".\$tgz" --ignore-scripts
+          $key = "$env:USERPROFILE\priberry-snapshot\snapshot.key"
+          snapshot keygen --out $key
+          # Nothing listens on port 9: the log must show that the task read the variables and the key, and got this far.
+          [Environment]::SetEnvironmentVariable('SNAPSHOT_DATABASE_URL', 'postgresql://u:fake@127.0.0.1:9/x', 'User')
+          [Environment]::SetEnvironmentVariable('SNAPSHOT_KEY_FILE', $key, 'User')
+          $dir = "$env:RUNNER_TEMP\my backups"
+          New-Item -ItemType Directory $dir | Out-Null
+          $setup = (snapshot schedule --to $dir --json | Out-String | ConvertFrom-Json).windowsTaskScheduler
+          Write-Host $setup
+          Invoke-Expression $setup
+          $log = "$env:LOCALAPPDATA\priberry-snapshot\task.log"
+          foreach ($t in 'Priberry Snapshot backup', 'Priberry Snapshot restore test') {
+            Start-ScheduledTask -TaskName $t
+            for ($i = 0; $i -lt 40; $i++) { Start-Sleep 1; if ((Get-ScheduledTask -TaskName $t).State -eq 'Ready') { break } }
+            Write-Host "$t : result $((Get-ScheduledTaskInfo -TaskName $t).LastTaskResult)"
+          }
+          $text = Get-Content $log -Raw
+          Write-Host $text
+          if ($text -notmatch 'reading the catalog') { throw 'the backup task did not run Snapshot with its settings' }
+          if ($text -notmatch 'No backups') { throw 'the restore test task did not run Snapshot' }

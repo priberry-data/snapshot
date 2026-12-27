@@ -48,3 +48,18 @@ test('missing credentials and plain-http endpoints are refused', async () => {
   assert.deepEqual(parseS3Url('s3://my-bucket/a/b/'), { bucket: 'my-bucket', prefix: 'a/b/' });
   assert.throws(() => parseS3Url('s3://'), /s3:\/\/bucket/);
 });
+
+test('missing or refused keys are reported before anything is dumped, and only once', async () => {
+  await assert.rejects(s3Store('s3://bkt', { env: { SNAPSHOT_S3_ENDPOINT: 'https://x.r2.cloudflarestorage.com' } }).ready({ list: false }), { code: 'no-s3-creds' });
+  const s3 = await fakeS3({ refuse: true });
+  const stray = [];
+  const hold = (e) => stray.push(e);
+  process.on('uncaughtException', hold);
+  try {
+    await assert.rejects(s3Store('s3://bkt', { env: envFor(s3.port) }).ready(), { code: 's3-refused' });
+    const none = s3Store('s3://bkt', { env: { SNAPSHOT_S3_ENDPOINT: `http://127.0.0.1:${s3.port}` } });
+    await assert.rejects(none.put(backupName(new Date(), 'abcdef'), Readable.from([Buffer.from('x')])), { code: 'no-s3-creds' });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.deepEqual(stray, []);
+  } finally { process.off('uncaughtException', hold); s3.server.close(); }
+});

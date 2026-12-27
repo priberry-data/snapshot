@@ -85,6 +85,7 @@ export async function runBackup(opts, { store, env = process.env, log = () => {}
   }
   const scope = scopeFor(conn, opts);
   const psql = requireProgram('psql', { env }).path;
+  await store.ready?.({ list: !opts.noPrune });
   log('reading the catalog (read-only)');
   const { catalog, readOnlyOption } = await readCatalog({ psql, conn, scope, env });
   const serverMajor = Math.floor(catalog.server_version_num / 10000);
