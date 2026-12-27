@@ -1,6 +1,6 @@
 # Snapshot threat model
 
-_26 Dec 2026, version 0.2.0._
+_27 Dec 2026, version 0.2.1._
 
 Snapshot runs on the owner's computer or in the owner's CI. It reads one database, writes encrypted files to
 storage the owner chooses, and starts throwaway databases for restore tests. Priberry runs nothing and receives
@@ -31,7 +31,7 @@ nothing.
 | T8 | A wrong key gives confusing errors or partial output | 8-byte key id in the header, compared before decryption: "made with a different key" | `crypto.test.mjs`, `cli.test.mjs`; mutation without the check fails |
 | T9 | An untested or changed backup reads as good | Records are tied to the SHA-256 of the exact encrypted bytes; no record, a different hash, or a different size means "not tested"; records live on the owner's computer, not with the backups, so a backup can't vouch for itself; no output says "safe", "secure" or "guaranteed" | `state.test.mjs`, `cli.test.mjs` (word scan of all output and every string literal in `src/`), integration (tampered copy) |
 | T10 | Retention deletes the wrong files, or everything | Deletes only names matching Snapshot's pattern, only after the new backup is stored; always keeps the newest and the newest restore-tested; all-zero counts delete nothing | `retention.test.mjs` (ISO week edges, gaps, several per day); off-by-one and non-ISO-week mutations fail |
-| T11 | Plaintext left in temp files | The dump streams from `pg_dump` into the cipher; no plaintext file is written, except by `export` (T18), whose job that is. Temp folders are 0700, files 0600 (created exclusively), removed on exit, uncaught errors, SIGINT, SIGTERM, SIGHUP. Throwaway servers are stopped on the same events | `tempdir.test.mjs` (modes; removal on exit, throw, SIGTERM). Not covered: `kill -9` and power loss (the folders start with `priberry-snapshot-`) |
+| T11 | Plaintext left in temp files | The dump streams from `pg_dump` into the cipher; no plaintext file is written, except by `export` (T18), whose job that is. Temp folders are 0700, files 0600 (created exclusively), removed on exit, uncaught errors, SIGINT, SIGTERM, SIGHUP. Throwaway servers are stopped on the same events, and a Docker one is removed with its data volume (before 0.2.1 the volume stayed) | `tempdir.test.mjs` (modes; removal on exit, throw, SIGTERM). Not covered: `kill -9` and power loss (the folders start with `priberry-snapshot-`) |
 | T12 | S3 credentials leak or requests are altered in transit | SigV4 with the payload's SHA-256 signed; HTTPS only (plain http only to localhost); refusals show the S3 error code, never the response body | `sigv4.test.mjs` (AWS's four published examples); `s3.test.mjs` (a fake S3 that checks every signature and hash; a 403 whose body contains the secret doesn't leak it) |
 | T13 | A malicious or broken archive inside a valid envelope | Only the key holder can make one. The reader still caps name, meta and frame sizes | `archive.test.mjs` |
 | T14 | Storage download follows a redirect to another host with the service-role key | `redirect: 'error'` on every Storage request; https only | not tested against real Supabase |
@@ -49,4 +49,4 @@ nothing.
 - The Docker path pulls `postgres:<major>-alpine` by tag, not digest (there is no digest for "the latest of every
   major"). The local-programs path is preferred when available.
 - Restore-test records can be edited by anyone who can write the owner's state folder.
-- Not yet run: the Docker restore path, and a real Supabase project (pooler behaviour, `sb_secret_` keys for Storage).
+- Not yet run: a real Supabase project (pooler behaviour, `sb_secret_` keys for Storage).

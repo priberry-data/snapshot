@@ -1,14 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.2.1 (27 December 2026)
 
 - **Fixed: the daily backup that `snapshot schedule` prints often never ran.** Cron couldn't find `node` or `snapshot`, and on
   every system the line stopped if its log folder didn't exist. If you set up a daily backup with an earlier version,
   check it with `snapshot list`, then print the setup again. It now comes with a line to try it on the spot, reports a
   failure, uses full paths, and the GitHub Actions setup installs this version and passes the bucket's region.
-- Fixed: a restore test in Docker removed its container but could leave the container's data volume, with the restored data in
-  it, on the computer. The volume now goes too. To see volumes left by earlier versions: `docker volume ls -f dangling=true`
-  (other programs' volumes show there as well, so look before you remove any).
+- **Fixed: a restore test in Docker left the restored data on the computer.** It removed its container but not the container's
+  data volume, a readable copy of your database. The volume now goes too, and a test checks that nothing is left. If you ran
+  `snapshot verify` through Docker with an earlier version, list the unused volumes with `docker volume ls -f dangling=true`
+  and remove the ones made when you ran it (`docker volume rm <name>`). Other programs' volumes show there too, so check first.
 - The restore steps work in Windows PowerShell exactly as written, and are tested there.
 - Fixed: in a Windows terminal, `roles.sql` could garble role names with accents.
 - Fixed: on a very busy computer, `pg_dump` or `psql` could be reported as not found when it was only slow to answer.

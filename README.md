@@ -210,7 +210,8 @@ only after the whole file passes its encryption check.
 ## Schedule
 
 `snapshot schedule --to s3://bucket/app` prints a GitHub Actions workflow, a crontab line and a Windows Task
-Scheduler command to copy. Snapshot never installs any of them itself. The GitHub workflow puts your key in a
+Scheduler command to copy, each with a way to try it on the spot. Install Snapshot first (`npm install -g @priberry/snapshot`):
+a scheduled job can't rely on `npx`. Snapshot never installs any of them itself. The GitHub workflow puts your key in a
 GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup on your own computer.
 
 ## What it can't do
@@ -232,7 +233,6 @@ GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup 
   Supabase's newer `sb_secret_` keys are not tested yet.
 - **Not tried against a real Supabase project yet**, including the pooler's handling of the read-only session
   setting (Snapshot retries without it if refused; the catalog and `pg_dump` still read in read-only transactions).
-- **The Docker path for restore tests has not been run yet**; local PostgreSQL programs were.
 - **Not built yet:** Google Drive, `age` or
   `openssl` as other ciphers, multipart upload.
 - **If you lose the key, the backups can't be opened.** Nobody can recover it.
