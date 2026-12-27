@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.2
+
+- **Fixed: the GitHub Actions setup that `snapshot schedule` prints could not back up many Supabase projects.** It said the
+  direct connection string would work, but that needs IPv6 and GitHub's runners have none. It now says to use the session
+  pooler, and a backup that fails for this reason says so, on any computer.
+- **Fixed: the same setup could not back up PostgreSQL 18 or 19**, because it installed the tools of version 17. It now installs
+  the newest. If you copied it before, print it again.
+- The GitHub setup now tests a restore every Sunday, and when you run it by hand, as the other two setups already did.
+- Our own tests now run the printed GitHub file, step by step, against real PostgreSQL 17 and 19 databases.
+
 ## 0.2.1 (27 December 2026)
 
 - **Fixed: the daily backup that `snapshot schedule` prints often never ran.** Cron couldn't find `node` or `snapshot`, and on

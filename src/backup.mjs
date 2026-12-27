@@ -29,7 +29,14 @@ export async function readCatalog({ psql, conn, scope, env: baseEnv }) {
     readOnlyOption = false;
     r = await run(psql, ['-X', '-A', '-t', '-q', '-v', 'ON_ERROR_STOP=1'], { env: libpqEnv(conn, { readOnly: false, base: baseEnv }), input: sql, timeoutMs: 300000 });
   }
-  if (r.code !== 0) throw failure('Reading the database catalog', r);
+  if (r.code !== 0) {
+    const e = failure('Reading the database catalog', r);
+    // Supabase's direct host has only an IPv6 address, unless the project has the IPv4 add-on.
+    if (conn.supabase && !conn.pooler && /network is unreachable|no route to host|could not translate host name|cannot assign requested address/i.test(r.stderr || '')) {
+      e.hint = "Supabase's direct connection needs IPv6, which this network may not have (GitHub Actions doesn't). Use the session pooler connection string (port 5432) from the dashboard's Connect button.";
+    }
+    throw e;
+  }
   const line = r.stdout.split('\n').map((l) => l.trim()).find((l) => l.startsWith('{'));
   if (!line) throw new SnapshotError('The database catalog came back empty.', { code: 'catalog-empty' });
   return { catalog: JSON.parse(line), readOnlyOption };
@@ -74,7 +81,7 @@ export async function runBackup(opts, { store, env = process.env, log = () => {}
   const key = loadKey({ keyFile: opts.keyFile, env });
   const conn = readConnectionString({ dbUrlFile: opts.dbUrlFile, dbEnv: opts.dbEnv, env });
   if (conn.transactionPooler) {
-    throw new SnapshotError("This is Supabase's transaction pooler (port 6543). pg_dump needs a session connection: use the direct connection or the session pooler (port 5432) from the dashboard's Connect button.", { code: 'transaction-pooler', exitCode: 2 });
+    throw new SnapshotError("This is Supabase's transaction pooler (port 6543). pg_dump needs a session connection: use the session pooler (port 5432), or the direct connection if your network has IPv6, from the dashboard's Connect button.", { code: 'transaction-pooler', exitCode: 2 });
   }
   const scope = scopeFor(conn, opts);
   const psql = requireProgram('psql', { env }).path;

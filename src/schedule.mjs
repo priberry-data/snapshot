@@ -24,12 +24,20 @@ export function scheduleText({ to = 's3://my-bucket/backups', hour = 3, minute =
   const where = s3 ? to : resolve(to);
   const { installed, dirs } = programDirs(env);
   const first = installed ? '' : '# First install Snapshot for good (npx alone is not enough here):   npm install -g @priberry/snapshot\n#   and print this again, so the lines below know where it is.\n';
+  // A runner's own folder is deleted after the job, so a local folder here would look like a backup and keep nothing.
+  const bucket = shq(s3 ? to : 's3://CHANGE-ME/backups');
   const gha = `# .github/workflows/snapshot-backup.yml
-# A daily backup from GitHub Actions. Put these in the repository's Settings > Secrets and variables > Actions:
-#   SNAPSHOT_DATABASE_URL  the database's connection string (Supabase: the session pooler or direct connection, port 5432)
+# A daily backup from GitHub Actions, with a restore test on Sundays. Put these in the repository's
+# Settings > Secrets and variables > Actions:
+#   SNAPSHOT_DATABASE_URL  the database's connection string. Supabase: the SESSION POOLER one (port 5432). The direct
+#                          connection needs IPv6, which GitHub's runners don't have.
 #   SNAPSHOT_KEY           the contents of your key file (snapshot keygen). GitHub then holds your key too;
 #                          if that is not acceptable, run the backup on your own computer instead (crontab below).
-${s3 ? '#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, SNAPSHOT_S3_REGION (the bucket region; auto for R2),\n#   and for R2 or B2 SNAPSHOT_S3_ENDPOINT\n' : ''}name: Database backup (Snapshot)
+#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, SNAPSHOT_S3_REGION (the bucket region; auto for R2),
+#   and for R2 or B2 SNAPSHOT_S3_ENDPOINT
+# Put this file on the default branch, then try it now: Actions > Database backup (Snapshot) > Run workflow.
+# In a public repository GitHub switches schedules off after 60 days without activity, so check now and then that it runs.
+name: Database backup (Snapshot)
 on:
   schedule:
     - cron: "${minute} ${hour} * * *"
@@ -46,23 +54,28 @@ jobs:
     steps:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: 22
+          node-version: 24
       - name: Install Snapshot
         run: npm install -g @priberry/snapshot@${VERSION} --ignore-scripts
-      - name: PostgreSQL client from apt.postgresql.org (pg_dump must be as new as the database)
+      - name: Newest PostgreSQL client, from apt.postgresql.org (pg_dump must be as new as the database)
         run: |
+          sudo apt-get update
           sudo apt-get install -y postgresql-common
           sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
-          sudo apt-get install -y postgresql-client-17
-      - name: Back up
+          sudo apt-get install -y postgresql-client
+      - name: Back up, and test a restore on Sundays and when run by hand
         env:
           SNAPSHOT_DATABASE_URL: \${{ secrets.SNAPSHOT_DATABASE_URL }}
           SNAPSHOT_KEY: \${{ secrets.SNAPSHOT_KEY }}
-${s3 ? `          AWS_ACCESS_KEY_ID: \${{ secrets.AWS_ACCESS_KEY_ID }}
+          AWS_ACCESS_KEY_ID: \${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: \${{ secrets.AWS_SECRET_ACCESS_KEY }}
           SNAPSHOT_S3_ENDPOINT: \${{ secrets.SNAPSHOT_S3_ENDPOINT }}
           SNAPSHOT_S3_REGION: \${{ secrets.SNAPSHOT_S3_REGION }}
-` : ''}        run: ${cmd} backup --to ${s3 ? to : 's3://CHANGE-ME/backups'}  # a runner's own folder is deleted after the job, so use S3, R2 or B2 here
+        run: |
+          ${cmd} backup --to "${bucket}"
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || [ "$(date -u +%u)" = 7 ]; then
+            ${cmd} verify --from "${bucket}"
+          fi
 `;
 
   const path = dirs.length ? `PATH="${dirs.map(shq).join(':')}:$PATH"; ` : '';
