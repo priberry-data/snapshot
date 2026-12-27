@@ -1,13 +1,35 @@
 // snapshot schedule: prints setups to copy. It never installs or changes anything itself.
+//
+// A scheduler starts with almost nothing: PATH is /usr/bin:/bin under cron, the folder is the home folder, and nobody
+// is watching. So the lines name the folders node and snapshot are in, make their own log folder, use full paths, and
+// say so when a backup fails. test/schedule.test.mjs runs each line in exactly that kind of environment.
+import { existsSync } from 'node:fs';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
+import { VERSION } from './version.mjs';
 
-export function scheduleText({ to = 's3://my-bucket/backups', hour = 3, minute = 17, cmd = 'snapshot' } = {}) {
+// The folders on this PATH that hold node and an installed snapshot (not npx's or a project's temporary copy).
+export function programDirs(env = process.env) {
+  const dirs = String(env.PATH || env.Path || '').split(delimiter).filter((d) => isAbsolute(d) && !/[\\/](_npx|node_modules)[\\/]/.test(d));
+  const has = (name) => dirs.find((d) => existsSync(join(d, name)));
+  const snapshot = has('snapshot');
+  return { installed: !!snapshot || !!has('snapshot.cmd'), dirs: [...new Set([snapshot, has('node')].filter(Boolean))] };
+}
+
+// Inside double quotes in sh; and cron turns a bare % into a new line.
+const shq = (v) => String(v).replace(/[\\"$`]/g, '\\$&');
+const cronSafe = (line) => line.replace(/%/g, '\\%');
+
+export function scheduleText({ to = 's3://my-bucket/backups', hour = 3, minute = 17, cmd = 'snapshot', env = process.env } = {}) {
   const s3 = to.startsWith('s3://');
+  const where = s3 ? to : resolve(to);
+  const { installed, dirs } = programDirs(env);
+  const first = installed ? '' : '# First install Snapshot for good (npx alone is not enough here):   npm install -g @priberry/snapshot\n#   and print this again, so the lines below know where it is.\n';
   const gha = `# .github/workflows/snapshot-backup.yml
 # A daily backup from GitHub Actions. Put these in the repository's Settings > Secrets and variables > Actions:
 #   SNAPSHOT_DATABASE_URL  the database's connection string (Supabase: the session pooler or direct connection, port 5432)
 #   SNAPSHOT_KEY           the contents of your key file (snapshot keygen). GitHub then holds your key too;
 #                          if that is not acceptable, run the backup on your own computer instead (crontab below).
-${s3 ? '#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, and for R2 or B2 SNAPSHOT_S3_ENDPOINT\n' : ''}name: Database backup (Snapshot)
+${s3 ? '#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, SNAPSHOT_S3_REGION (the bucket region; auto for R2),\n#   and for R2 or B2 SNAPSHOT_S3_ENDPOINT\n' : ''}name: Database backup (Snapshot)
 on:
   schedule:
     - cron: "${minute} ${hour} * * *"
@@ -26,7 +48,7 @@ jobs:
         with:
           node-version: 22
       - name: Install Snapshot
-        run: npm install -g @priberry/snapshot@0.1.1 --ignore-scripts
+        run: npm install -g @priberry/snapshot@${VERSION} --ignore-scripts
       - name: PostgreSQL client from apt.postgresql.org (pg_dump must be as new as the database)
         run: |
           sudo apt-get install -y postgresql-common
@@ -39,22 +61,43 @@ jobs:
 ${s3 ? `          AWS_ACCESS_KEY_ID: \${{ secrets.AWS_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: \${{ secrets.AWS_SECRET_ACCESS_KEY }}
           SNAPSHOT_S3_ENDPOINT: \${{ secrets.SNAPSHOT_S3_ENDPOINT }}
+          SNAPSHOT_S3_REGION: \${{ secrets.SNAPSHOT_S3_REGION }}
 ` : ''}        run: ${cmd} backup --to ${s3 ? to : 's3://CHANGE-ME/backups'}  # a runner's own folder is deleted after the job, so use S3, R2 or B2 here
 `;
 
-  const cron = `# crontab -e, then add this line (every day at ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}).
-# Put the connection string and storage keys in a file only you can read (chmod 600), not in the crontab:
+  const path = dirs.length ? `PATH="${dirs.map(shq).join(':')}:$PATH"; ` : '';
+  const log = '$HOME/.local/state/priberry-snapshot';
+  const job = (what, args) => `mkdir -p "${log}" && { ${path}. "$HOME/.config/priberry-snapshot/env" && ${cmd} ${args} --key-file "$HOME/.config/priberry-snapshot/snapshot.key"; } >> "${log}/cron.log" 2>&1 || echo "Snapshot: the ${what} FAILED. See ${log}/cron.log"`;
+  const backup = job('backup', `backup --to "${shq(where)}"`);
+  const verify = job('restore test', `verify --from "${shq(where)}"`);
+  const cron = `${first}# Put the connection string and storage keys in a file only you can read (chmod 600), not in the crontab:
 #   ~/.config/priberry-snapshot/env   with lines like   export SNAPSHOT_DATABASE_URL='postgresql://...'
-${minute} ${hour} * * * . "$HOME/.config/priberry-snapshot/env" && ${cmd} backup --to ${to} --key-file "$HOME/.config/priberry-snapshot/snapshot.key" >> "$HOME/.local/state/priberry-snapshot/cron.log" 2>&1
-# Weekly restore test, Sundays (needs Docker or a local PostgreSQL):
-${(minute + 30) % 60} ${hour} * * 0 . "$HOME/.config/priberry-snapshot/env" && ${cmd} verify --from ${to} --key-file "$HOME/.config/priberry-snapshot/snapshot.key" >> "$HOME/.local/state/priberry-snapshot/cron.log" 2>&1`;
+# and your key file at ~/.config/priberry-snapshot/snapshot.key
+#
+# Try it now, with as little around it as cron gives it. No output means it worked:
+env -i HOME="$HOME" PATH=/usr/bin:/bin /bin/sh -c '${backup.replace(/'/g, `'\\''`)}'
+#
+# Then crontab -e, and add these two lines. Every day at ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}, a backup:
+${minute} ${hour} * * * ${cronSafe(backup)}
+# Sundays, a restore test (needs Docker or a local PostgreSQL):
+${(minute + 30) % 60} ${minute >= 30 ? (hour + 1) % 24 : hour} * * 0 ${cronSafe(verify)}
+#
+# The computer has to be on at that time. Look now and then: snapshot list --from "${shq(where)}"`;
 
-  const win = `# Windows Task Scheduler, from PowerShell. Set the variables once for your user first (they stay in your profile):
+  const psq = (v) => String(v).replace(/'/g, "''");
+  const logWin = '%LOCALAPPDATA%\\priberry-snapshot';
+  const winJob = (args) => psq(`/c mkdir "${logWin}" 2>nul & ${cmd} ${args} >> "${logWin}\\task.log" 2>&1`);
+  const win = `${first}# Windows Task Scheduler, from PowerShell. Set the variables once for your user first (they stay in your profile):
 #   [Environment]::SetEnvironmentVariable('SNAPSHOT_DATABASE_URL', 'postgresql://...', 'User')
 #   [Environment]::SetEnvironmentVariable('SNAPSHOT_KEY_FILE', "$env:USERPROFILE\\priberry-snapshot\\snapshot.key", 'User')
-$action  = New-ScheduledTaskAction -Execute "cmd.exe" -Argument "/c ${cmd} backup --to ${to} >> %LOCALAPPDATA%\\priberry-snapshot\\task.log 2>&1"
+$action  = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '${winJob(`backup --to "${where}"`)}'
 $trigger = New-ScheduledTaskTrigger -Daily -At ${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}
-Register-ScheduledTask -TaskName "Priberry Snapshot backup" -Action $action -Trigger $trigger -Description "Daily database backup with Snapshot"`;
+# If the computer was off or on battery at that time, it still runs:
+$set     = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+Register-ScheduledTask -TaskName "Priberry Snapshot backup" -Action $action -Trigger $trigger -Settings $set -Description "Daily database backup with Snapshot"
+# Try it now, then read the log:
+#   Start-ScheduledTask -TaskName "Priberry Snapshot backup"
+#   Get-Content "$env:LOCALAPPDATA\\priberry-snapshot\\task.log" -Tail 20`;
 
   return { githubActions: gha, crontab: cron, windowsTaskScheduler: win };
 }

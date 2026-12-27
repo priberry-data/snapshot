@@ -335,7 +335,7 @@ Without this file, nobody can open the backups, including you and Priberry.`);
         hour = +m[1];
         minute = +m[2];
       }
-      const t = scheduleText({ to: v.to || 's3://my-bucket/backups', hour, minute });
+      const t = scheduleText({ to: v.to || 's3://my-bucket/backups', hour, minute, env });
       result = { command: 'schedule', installed: false, ...t };
       if (!json) {
         write(`Snapshot does not install any of these. Copy the one you want.\n\n=== GitHub Actions ===\n${t.githubActions}\n=== crontab (Mac, Linux) ===\n${t.crontab}\n\n=== Windows Task Scheduler (PowerShell) ===\n${t.windowsTaskScheduler}`);

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Fixed: the daily backup that `snapshot schedule` prints often never ran.** Cron couldn't find `node` or `snapshot`, and on
+  every system the line stopped if its log folder didn't exist. If you set up a daily backup with an earlier version,
+  check it with `snapshot list`, then print the setup again. It now comes with a line to try it on the spot, reports a
+  failure, uses full paths, and the GitHub Actions setup installs this version and passes the bucket's region.
 - Fixed: a restore test in Docker removed its container but could leave the container's data volume, with the restored data in
   it, on the computer. The volume now goes too. To see volumes left by earlier versions: `docker volume ls -f dangling=true`
   (other programs' volumes show there as well, so look before you remove any).
