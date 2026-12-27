@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.2
+## 0.2.2 (27 December 2026)
 
 - **Fixed: the GitHub Actions setup that `snapshot schedule` prints failed with Supabase's direct connection string.** It
   said that string would work, but it needs IPv6 and GitHub's runners have none. It now says to use the session
