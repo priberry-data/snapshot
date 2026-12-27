@@ -67,3 +67,14 @@ test('GitHub Actions installs this version and passes the region; without an ins
   assert.match(t.crontab, /npm install -g @priberry\/snapshot/);
   assert.deepEqual(programDirs({ PATH: resolve(dirname(BIN), '..', 'node_modules', '.bin') }), { installed: false, dirs: [] });
 });
+
+test('the GitHub file says what works there: session pooler, newest client, a restore test, never a local folder', () => {
+  const g = scheduleText({ to: 's3://bkt/my app', env: { PATH: '' } }).githubActions;
+  assert.match(g, /SESSION POOLER/);
+  assert.doesNotMatch(g, /postgresql-client-\d/);
+  assert.match(g, /snapshot backup --to "s3:\/\/bkt\/my app"\n/);
+  assert.match(g, /snapshot verify --from "s3:\/\/bkt\/my app"\n/);
+  const local = scheduleText({ to: './backups', env: { PATH: '' } }).githubActions;
+  assert.match(local, /backup --to "s3:\/\/CHANGE-ME\/backups"/);
+  assert.match(local, /AWS_ACCESS_KEY_ID: /);
+});

@@ -43,7 +43,7 @@ and `C:\Program Files\PostgreSQL\*`, or in `SNAPSHOT_PG_BIN`. `snapshot doctor` 
 
 ```
 Mac:      brew install libpq
-Ubuntu:   sudo apt-get install postgresql-client-17   (from apt.postgresql.org)
+Ubuntu:   sudo apt-get install postgresql-client   (the newest, from apt.postgresql.org)
 Windows:  the installer from postgresql.org/download/windows ("Command Line Tools")
 ```
 
@@ -55,8 +55,8 @@ Windows:  the installer from postgresql.org/download/windows ("Command Line Tool
    export SNAPSHOT_KEY_FILE=~/.config/priberry-snapshot/snapshot.key
    ```
 
-2. **Give it the connection string.** Copy the project's **session pooler** or **direct** connection string
-   (port 5432) from the dashboard. The transaction pooler (port 6543) can't run `pg_dump`, and Snapshot
+2. **Give it the connection string.** Copy the project's **session pooler** connection string (port 5432)
+   from the dashboard. The direct one works too, but only on a network with IPv6. The transaction pooler (port 6543) can't run `pg_dump`, and Snapshot
    says so. Put it in an environment variable, or in a file only you can read:
 
    ```
@@ -211,7 +211,7 @@ only after the whole file passes its encryption check.
 
 `snapshot schedule --to s3://bucket/app` prints a GitHub Actions workflow, a crontab line and a Windows Task
 Scheduler command to copy, each with a way to try it on the spot. Install Snapshot first (`npm install -g @priberry/snapshot`):
-a scheduled job can't rely on `npx`. Snapshot never installs any of them itself. The GitHub workflow puts your key in a
+a scheduled job can't rely on `npx`. Each one also tests a restore once a week. Snapshot never installs any of them itself. The GitHub workflow puts your key in a
 GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup on your own computer.
 
 ## What it can't do
