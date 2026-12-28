@@ -6,7 +6,14 @@
   every new table and function to visitors, one that your app had closed only by taking those grants away came back open to
   them, because a database dump never records a missing grant. `roles.sql` now switches that setting off before your tables
   load. If your old database had it, `database.sql` turns it on again afterwards. If you exported a backup with an older
-  version, export it again before you restore it. Tables with Row Level Security on kept their rules either way.
+  version, export it again before you restore it.
+- **If you already restored one that way, check that database.** Exporting again doesn't repair it. Look at who may use each table
+  and function. Row Level Security rules came back as they were, but a table, column or function closed only by its
+  grants could be open now.
+- `HOW-TO-RESTORE.txt` now says what to do when part of the load fails: fix the cause and start again in another new project.
+  Running `database.sql` a second time could load rows twice and reopen what was closed.
+- Tested by restoring on real PostgreSQL in Docker, on Linux, set up like a Supabase project with the older default. Not yet tried on
+  Supabase itself.
 
 ## 0.2.2 (27 December 2026)
 

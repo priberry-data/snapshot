@@ -41,6 +41,7 @@ test('export writes the dump byte for byte, private, git-ignored, with the resto
     assert.match(how, /NOT ENCRYPTED/);
     assert.match(how, /NEW, EMPTY Supabase project/);
     assert.match(how, /PostgreSQL 17 or newer/);
+    assert.match(how, /start again in another new, empty project\. Do not run\s+database\.sql twice/);
     assert.match(how, /"users upload" on storage\.objects/);
     assert.equal(r.rows, 1);
     if (!isWin) {

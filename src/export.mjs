@@ -90,6 +90,10 @@ export function howToRestore({ manifest, backup, withAuth, storage }) {
       '   privileges of Supabase\'s own roles, come from the project already having them. Any error that names a table,',
       '   policy or function of yours needs a look: that part did not load.',
       '',
+      '   If something of yours failed, fix the cause, then start again in another new, empty project. Do not run',
+      '   database.sql twice, and do not add the missing tables by hand: rows can be loaded twice, and a table your app',
+      '   had closed can come back open to everyone.',
+      '',
     );
     if (!withAuth) L.push('   Sign-in users are not in this backup (it was made without --with-auth). A foreign key to auth.users will fail', '   to load if your tables hold ids of users the new project doesn\'t have.', '');
   } else {
