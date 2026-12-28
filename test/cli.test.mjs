@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmp, rm, fakeBin, writeFakeConfig, baseEnv, runBin, runMain, here, isWin } from './helpers.mjs';
+import { Readable } from 'node:stream';
 import { scheduleText } from '../src/schedule.mjs';
+import { runBackup } from '../src/backup.mjs';
+import { localStore } from '../src/storage/local.mjs';
 
 const PASSWORD = 'Pa$$w0rd/with@odd:chars';
 const URL = `postgresql://postgres.abcdefgh:${encodeURIComponent(PASSWORD)}@db.abcdefgh.supabase.co:5432/postgres`;
@@ -202,4 +205,30 @@ test('list, find and verify say so when the folder is not there, and an empty fo
   } finally {
     rm(d);
   }
+});
+
+test('two databases in one folder: neither pushes out the other\'s copies, and copies from before tags stay', { skip: isWin && 'fake programs are shell scripts' }, async () => {
+  const { d, env } = setup('two');
+  try {
+    const keyFile = await keygen(d, env);
+    const store = localStore(join(d, 'b'));
+    const B = { ...env, SNAPSHOT_DATABASE_URL: 'postgresql://postgres:x@db.zyxwvuts.supabase.co:5432/postgres' };
+    const old = 'snapshot-20261101T031700.000Z-abcdef.pbsnap';
+    await store.put(old, Readable.from([Buffer.from('x')]));
+    const mine = { a: [], b: [] };
+    let last;
+    for (let day = 1; day <= 12; day++) {
+      mine.a.push((await runBackup({ keyFile }, { store, env, now: new Date(Date.UTC(2026, 11, day, 3, 17)) })).backup);
+      last = await runBackup({ keyFile }, { store, env: B, now: new Date(Date.UTC(2026, 11, day, 3, 20)) });
+      mine.b.push(last.backup);
+    }
+    const left = readdirSync(join(d, 'b'));
+    // Each keeps the last 7 days and the end of the week before (Sunday 6 December is already one of the 7).
+    for (const k of ['a', 'b']) assert.deepEqual(mine[k].filter((n) => left.includes(n)), mine[k].slice(-7), k);
+    assert.ok(left.includes(old));
+    assert.equal(last.pruned.otherDatabases, 7);
+    assert.equal(last.pruned.unnamed, 1);
+    const words = await runMain(['backup', '--to', join(d, 'b'), '--key-file', keyFile], env);
+    assert.match(words.stdout, /7 backups of another database are in this folder.*\n.*1 backups made before Snapshot 0\.2\.4/);
+  } finally { rm(d); }
 });

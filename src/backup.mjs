@@ -6,7 +6,7 @@ import { requireProgram, run, failure, rejectedStartupOptions } from './pgtools.
 import { catalogSql, SUPABASE_MANAGED_SCHEMAS, DumpRowCounter } from './catalog.mjs';
 import { writeArchive } from './archive.mjs';
 import { createEncryptStream, loadKey, keyId } from './crypto.mjs';
-import { backupName } from './names.mjs';
+import { backupName, backupTag, databaseTag } from './names.mjs';
 import { planRetention } from './retention.mjs';
 import { loadRecords, recordKey, testStatus, forgetRecord } from './state.mjs';
 import { storageConfig, storageClient, storageEntries } from './supabase-storage.mjs';
@@ -93,7 +93,8 @@ export async function runBackup(opts, { store, env = process.env, log = () => {}
   const dumpEnv = libpqEnv(conn, { readOnly: readOnlyOption, base: env });
 
   const counter = new DumpRowCounter();
-  const name = backupName(now);
+  const tag = databaseTag(conn);
+  const name = backupName(now, undefined, tag);
   const manifest = {
     tool: 'priberry-snapshot',
     version: VERSION,
@@ -130,10 +131,12 @@ export async function runBackup(opts, { store, env = process.env, log = () => {}
   const stored = await store.put(name, plain.pipe(enc));
   const rows = counter.counts;
 
-  // Retention runs only after the new backup is stored.
-  let pruned = { removed: [], kept: [] };
+  // Retention runs only after the new backup is stored, and only over copies of this same database.
+  let pruned = { removed: [], kept: [], otherDatabases: 0, unnamed: 0 };
   if (!opts.noPrune) {
-    const listed = await store.list();
+    const all = await store.list();
+    const listed = all.filter((b) => backupTag(b.name) === tag);
+    const unnamed = all.filter((b) => !backupTag(b.name)).length;
     const records = loadRecords(env);
     const tested = listed
       .filter((b) => testStatus(records[recordKey(store.where, b.name)], { size: b.size }).status === 'passed')
@@ -146,7 +149,7 @@ export async function runBackup(opts, { store, env = process.env, log = () => {}
       await store.remove(n);
       forgetRecord(store.where, n, env);
     }
-    pruned = { removed: plan.remove.filter((n) => n !== name), kept: plan.keep };
+    pruned = { removed: plan.remove.filter((n) => n !== name), kept: plan.keep, otherDatabases: all.length - listed.length - unnamed, unnamed };
   }
 
   return {

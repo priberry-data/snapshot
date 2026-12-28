@@ -26,6 +26,8 @@ export function scheduleText({ to = 's3://my-bucket/backups', hour = 3, minute =
   const first = installed ? '' : '# First install Snapshot for good (npx alone is not enough here):   npm install -g @priberry/snapshot\n#   and print this again, so the lines below know where it is.\n';
   // A runner's own folder is deleted after the job, so a local folder here would look like a backup and keep nothing.
   const bucket = shq(s3 ? to : 's3://CHANGE-ME/backups');
+  const notes = `# Give each database its own folder. Supabase: add --with-auth to the backup command, or a restore has none of your
+# users' logins. Stored files are only copied with --with-storage.`;
   const gha = `# .github/workflows/snapshot-backup.yml
 # A daily backup from GitHub Actions, with a restore test on Sundays. Put these in the repository's
 # Settings > Secrets and variables > Actions:
@@ -35,6 +37,7 @@ export function scheduleText({ to = 's3://my-bucket/backups', hour = 3, minute =
 #                          if that is not acceptable, run the backup on your own computer instead (crontab below).
 #   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, SNAPSHOT_S3_REGION (the bucket region; auto for R2),
 #   and for R2 or B2 SNAPSHOT_S3_ENDPOINT
+${notes}
 # Put this file on the default branch, then try it now: Actions > Database backup (Snapshot) > Run workflow.
 # In a public repository GitHub switches schedules off after 60 days without activity, so check now and then that it runs.
 name: Database backup (Snapshot)
@@ -83,7 +86,8 @@ jobs:
   const job = (what, args) => `mkdir -p "${log}" && { ${path}. "$HOME/.config/priberry-snapshot/env" && ${cmd} ${args} --key-file "$HOME/.config/priberry-snapshot/snapshot.key"; } >> "${log}/cron.log" 2>&1 || echo "Snapshot: the ${what} FAILED. See ${log}/cron.log"`;
   const backup = job('backup', `backup --to "${shq(where)}"`);
   const verify = job('restore test', `verify --from "${shq(where)}"`);
-  const cron = `${first}# Put the connection string and storage keys in a file only you can read (chmod 600), not in the crontab:
+  const cron = `${first}${notes}
+# Put the connection string and storage keys in a file only you can read (chmod 600), not in the crontab:
 #   ~/.config/priberry-snapshot/env   with lines like   export SNAPSHOT_DATABASE_URL='postgresql://...'
 # and your key file at ~/.config/priberry-snapshot/snapshot.key
 #
@@ -100,7 +104,8 @@ ${(minute + 30) % 60} ${minute >= 30 ? (hour + 1) % 24 : hour} * * 0 ${cronSafe(
   const psq = (v) => String(v).replace(/'/g, "''");
   const logWin = '%LOCALAPPDATA%\\priberry-snapshot';
   const winJob = (args) => psq(`/c mkdir "${logWin}" 2>nul & ${cmd} ${args} >> "${logWin}\\task.log" 2>&1`);
-  const win = `${first}# Windows Task Scheduler, from PowerShell. Set the variables once for your user first (they stay in your profile):
+  const win = `${first}${notes}
+# Windows Task Scheduler, from PowerShell. Set the variables once for your user first (they stay in your profile):
 #   [Environment]::SetEnvironmentVariable('SNAPSHOT_DATABASE_URL', 'postgresql://...', 'User')
 #   [Environment]::SetEnvironmentVariable('SNAPSHOT_KEY_FILE', "$env:USERPROFILE\\priberry-snapshot\\snapshot.key", 'User')
 $action  = New-ScheduledTaskAction -Execute "cmd.exe" -Argument '${winJob(`backup --to "${where}"`)}'

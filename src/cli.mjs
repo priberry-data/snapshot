@@ -162,6 +162,8 @@ function wordsBackup(r) {
   if (!r.readOnlySession) lines.push('  note:     the server refused the read-only session setting; the catalog was still read in a READ ONLY transaction and pg_dump always reads read-only');
   if (r.keyFileOpenToOthers) lines.push('  warning:  your key file can be read by other users on this computer (chmod 600 it)');
   lines.push(`  old copies: ${r.pruned.removed.length ? `removed ${r.pruned.removed.length}` : 'none removed'}, ${r.pruned.kept.length} kept`);
+  if (r.pruned.otherDatabases) lines.push(`  note:     ${r.pruned.otherDatabases} backups of another database are in this folder. They were left alone, but give each database its own folder.`);
+  if (r.pruned.unnamed) lines.push(`  note:     ${r.pruned.unnamed} backups made before Snapshot 0.2.4 don't say which database they are of, so they are never removed for you. Delete them yourself once you have enough newer ones.`);
   lines.push('');
   lines.push(`Restore test: not tested. A backup is only known to work once it has been restored.`);
   lines.push(`Run: snapshot verify --from ${r.whereArg ?? '<where>'}`);

@@ -141,6 +141,11 @@ The plain dump goes straight from `pg_dump` into the cipher and is never written
 keeps the newest backup, and the newest one that passed a restore test. `--no-prune` turns deletion off. Snapshot
 only ever deletes files with its own backup names, and only after the new backup is stored.
 
+**One folder for each database.** Since 0.2.4 a backup's name says which database it is of (as a short hash), and Snapshot only
+deletes older copies of that same one. Up to 0.2.3 it could not tell them apart: two databases sharing a folder pushed out each
+other's copies. Backups made before 0.2.4 are never deleted for you. Use separate folders for backups with different options
+too, such as one with `--schema` and one without.
+
 **The key.** AES-256-GCM through Node's crypto (OpenSSL), with a fresh key per backup derived by HKDF-SHA256. The
 file is cut into 64 KiB chunks sealed in the STREAM construction that age and Tink use, so a changed, reordered or
 cut-short backup is detected. A wrong key is named as a wrong key. In CI, `SNAPSHOT_KEY` can hold the key itself.
@@ -211,7 +216,7 @@ only after the whole file passes its encryption check.
 
 `snapshot schedule --to s3://bucket/app` prints a GitHub Actions workflow, a crontab line and a Windows Task
 Scheduler command to copy, each with a way to try it on the spot. Install Snapshot first (`npm install -g @priberry/snapshot`):
-a scheduled job can't rely on `npx`. Each one also tests a restore once a week. Snapshot never installs any of them itself. The GitHub workflow puts your key in a
+a scheduled job can't rely on `npx`. On Supabase, add `--with-auth` to the backup command, or a restore has none of your users' logins. Each one also tests a restore once a week. Snapshot never installs any of them itself. The GitHub workflow puts your key in a
 GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup on your own computer.
 
 ## What it can't do

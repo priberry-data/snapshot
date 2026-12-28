@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.2.4 (28 December 2026)
+
+- **Fixed: two databases backed up to one folder deleted each other's backups.** Old copies were removed by age alone, and the file
+  name didn't say which database a copy was of. In a 30-day test with two databases, every copy of the first was gone.
+  Names now say which database they belong to, and only older copies of the same one are removed. **If you back up
+  more than one database to the same folder, update now, check that each still has its copies, and give each its own folder.**
+- Copies made before this version are never deleted automatically, because nobody can tell whose they are. `backup` says how many there are.
+- `verify` and `export` stop and ask when a folder holds more than one database, instead of taking the newest of any.
+  If `SNAPSHOT_DATABASE_URL` is set, they take that database's newest.
+- The restore steps say what a Supabase backup never holds (live updates, scheduled jobs, Vault secrets, sign-in settings, Edge
+  Functions), which buckets to make private, and that without `--with-auth` people must sign up again.
+- The restore steps for other databases say what to do when the load stops on a setting or a role the new database doesn't have.
+
 ## 0.2.3 (28 December 2026)
 
 - **Fixed: following `HOW-TO-RESTORE.txt` could reopen a table or function you had closed.** On Supabase projects that give

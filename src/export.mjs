@@ -53,8 +53,10 @@ export function rolesSql(manifest) {
   return lines.join('\n') + '\n';
 }
 
-export function howToRestore({ manifest, backup, withAuth, storage }) {
-  const major = Math.floor(manifest.server_version_num / 10000);
+export function howToRestore({ manifest, backup, withAuth, storage, buckets = [] }) {
+  const server = Math.floor(manifest.server_version_num / 10000);
+  // A dump holds psql commands and settings of the pg_dump that wrote it, which can be newer than the database.
+  const major = Math.max(server, Number(/(\d+)/.exec(String(manifest.pg_dump ?? ''))?.[1] ?? 0));
   const supabase = !!manifest.supabase;
   const out = manifest.outside || { policies: [], triggers: [] };
   const L = [
@@ -66,7 +68,7 @@ export function howToRestore({ manifest, backup, withAuth, storage }) {
     'THESE FILES ARE NOT ENCRYPTED. They hold your app\'s data as plain text. Delete this folder when you are done.',
     'The .gitignore in here keeps git from adding it to a project.',
     '',
-    `You need psql from PostgreSQL ${major} or newer. Snapshot itself is not needed.`,
+    `You need the newest psql, from PostgreSQL ${major} or newer. Snapshot itself is not needed.`,
     '',
     `Restore into a NEW, EMPTY ${supabase ? 'Supabase project' : 'database'}, not over the one your app uses. Check the data there, then point your app at it.`,
     `First, tell this terminal the new database's connection string${supabase ? ' (the direct or session pooler one, port 5432)' : ''}:`,
@@ -95,11 +97,17 @@ export function howToRestore({ manifest, backup, withAuth, storage }) {
       '   had closed can come back open to everyone.',
       '',
     );
-    if (!withAuth) L.push('   Sign-in users are not in this backup (it was made without --with-auth). A foreign key to auth.users will fail', '   to load if your tables hold ids of users the new project doesn\'t have.', '');
+    if (!withAuth) L.push('   Sign-in users are not in this backup (it was made without --with-auth). Errors about a foreign key to auth.users are', '   therefore expected, and starting again will not remove them. People have to sign up again, and get a new id, so rows', '   that belong to an old id stay hidden from them until you change the id. If the old project still opens, make a new', '   backup with --with-auth and restore that one instead.', '');
   } else {
-    L.push(`${n++}. Your tables, rows, policies and functions. --single-transaction means all of it loads, or none of it:`, '', '     psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f database.sql', '');
+    L.push(`${n++}. Your tables, rows, policies and functions. --single-transaction means all of it loads, or none of it:`, '', '     psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 --single-transaction -f database.sql', '', '   If it stops with an error, nothing was loaded. An error about "transaction_timeout" means this database is older than', '   the program that made the backup: use a newer PostgreSQL if you can. If the error is about "transaction_timeout",', '   or about a role you don\'t have in a line that says OWNER TO or DEFAULT PRIVILEGES, put -- in front of that line in a', '   copy of database.sql, and run this step again with the copy. Don\'t skip lines that name a table\'s rows or a policy.', '');
   }
   if (storage) L.push(`${n++}. The stored files are in storage/ (one folder per bucket). Upload them to buckets with the same names.`, '   storage-files.json lists each file\'s bucket and original path. Files whose names can\'t be used as they are', '   on every computer are in storage-renamed/ under a number.', '');
+  const open = buckets.filter((b) => b.public).map((b) => b.bucket), closed = buckets.filter((b) => !b.public).map((b) => b.bucket);
+  const one = (names) => names.map((x) => String(x).replace(/[\r\n]/g, ' ')).join(', ');
+  if (closed.length) L.push(`   Make these buckets PRIVATE, as they were: ${one(closed)}.`);
+  if (open.length) L.push(`   These were public, so anyone with a link could open their files: ${one(open)}.`);
+  if (buckets.length) L.push('');
+  if (supabase) L.push('ALSO SET UP AGAIN, because no backup made by Snapshot holds them: which tables send live updates (Realtime), scheduled', 'jobs (cron), Vault secrets, sign-in settings, and Edge Functions with their secrets. Nothing warns you if one is missing.', '');
   if (out.policies.length || out.triggers.length) L.push(`NOT IN THIS BACKUP: ${describeOutside(out)} that you wrote on Supabase's own tables. Run them again from your migrations.`, '');
   L.push('Before you rely on the new database, compare a few tables\' row counts and sign in as an ordinary user.', '');
   return L.join('\n');
@@ -113,7 +121,7 @@ export async function runExport(opts, { store, env = process.env, log = () => {}
   const there = lstatSync(out, { throwIfNoEntry: false });
   if (there && (!there.isDirectory() || readdirSync(out).length)) throw new SnapshotError(`${out} already exists and is not an empty folder. Snapshot never overwrites files: name a new folder.`, { code: 'exists', exitCode: 2 });
   const key = loadKey({ keyFile: opts.keyFile, env });
-  const target = await pickBackup(store, opts.backup);
+  const target = await pickBackup(store, opts.backup, env);
 
   mkdirSync(dirname(out), { recursive: true });
   const work = join(dirname(out), `.${basename(out)}.partial-${randomBytes(4).toString('hex')}`);
@@ -127,6 +135,7 @@ export async function runExport(opts, { store, env = process.env, log = () => {}
   const stored = [];
   const wrongSize = [];
   let skipped = 0;
+  let buckets = [];
 
   // Creates the file itself (never follows or replaces what is there) and streams into it.
   const write = async (rel, data) => {
@@ -148,7 +157,11 @@ export async function runExport(opts, { store, env = process.env, log = () => {}
       else if (e.name === 'row-counts.json') counts = JSON.parse((await collect(e.data)).toString('utf8'));
       else if (e.name === 'dump.sql') result.files.push({ file: 'database.sql', size: await write(['database.sql'], e.data) });
       else if (e.name === 'auth-data.sql') result.files.push({ file: 'auth-data.sql', size: await write(['auth-data.sql'], e.data) });
-      else if (e.name === 'storage/listing.json') skipped = JSON.parse((await collect(e.data)).toString('utf8')).skipped.length;
+      else if (e.name === 'storage/listing.json') {
+        const s = JSON.parse((await collect(e.data)).toString('utf8'));
+        skipped = s.skipped.length;
+        buckets = s.listing.map((b) => ({ bucket: b.bucket, public: !!b.public }));
+      }
       else if (e.name.startsWith('storage/objects/')) {
         const { bucket, path, size: listed } = e.meta;
         const safe = safeRelative(bucket, path);
@@ -175,7 +188,7 @@ export async function runExport(opts, { store, env = process.env, log = () => {}
       writePrivateFile(join(work, 'storage-files.json'), JSON.stringify(stored, null, 1) + '\n');
       result.storage = { files: stored.length, bytes: stored.reduce((s, f) => s + f.size, 0), renamed: stored.filter((f) => f.file.startsWith('storage-renamed/')).length, notCopied: skipped, wrongSize };
     }
-    writePrivateFile(join(work, 'HOW-TO-RESTORE.txt'), howToRestore({ manifest, backup: target.name, withAuth, storage: stored.length > 0 }));
+    writePrivateFile(join(work, 'HOW-TO-RESTORE.txt'), howToRestore({ manifest, backup: target.name, withAuth, storage: stored.length > 0, buckets }));
     // The whole backup has been read and checked: only now does it get its real name.
     if (there) rmdirSync(out);
     renameSync(work, out);

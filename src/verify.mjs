@@ -11,7 +11,8 @@ import { chooseEngine, startThrowaway } from './throwaway.mjs';
 import { prepareThrowaway, loadDump, readRestored, classifyLoadErrors } from './restore.mjs';
 import { compareManifests } from './catalog.mjs';
 import { saveRecord } from './state.mjs';
-import { newestFirst } from './names.mjs';
+import { backupTag, databaseTag, newestFirst } from './names.mjs';
+import { DEFAULT_DB_ENV, parseConnectionString } from './pgconn.mjs';
 import { SnapshotError } from './redact.mjs';
 
 export function describeOutside(out) {
@@ -21,14 +22,33 @@ export function describeOutside(out) {
   return parts.join(' and ');
 }
 
-export async function pickBackup(store, name) {
+// The newest backup, when the folder holds copies of one database. With several, "the newest" could be the wrong app's:
+// take the one whose connection string is set here, or stop and ask.
+function newestOfOne(names, env) {
+  const tags = [...new Set(names.map(backupTag).filter(Boolean))];
+  const firstTagged = names.findLastIndex((n) => backupTag(n));
+  // An unnamed copy newer than a named one was made by an older Snapshot, so it may be of any database.
+  const mixed = tags.length > 1 || (tags.length === 1 && names.slice(0, firstTagged).some((n) => !backupTag(n)));
+  if (!mixed) return names[0];
+  let here = null;
+  try {
+    if (env[DEFAULT_DB_ENV]) here = databaseTag(parseConnectionString(env[DEFAULT_DB_ENV].trim()));
+  } catch {}
+  const mine = here && names.find((n) => backupTag(n) === here);
+  if (mine) return mine;
+  const each = [...tags, null].map((t) => names.find((n) => backupTag(n) === t)).filter(Boolean);
+  throw new SnapshotError(`This folder holds backups of more than one database. Add --backup <name> to say which. The newest of each: ${each.join(', ')}. Better: give each database its own folder.`, { code: 'several-databases', exitCode: 2 });
+}
+
+export async function pickBackup(store, name, env = {}) {
   const list = await store.list();
   if (name) {
     const b = list.find((x) => x.name === name);
     if (!b) throw new SnapshotError(`No backup called ${name} in ${store.describe()}.`, { code: 'not-found' });
     return b;
   }
-  const newest = newestFirst(list.map((b) => b.name))[0];
+  const names = newestFirst(list.map((b) => b.name));
+  const newest = newestOfOne(names, env);
   if (!newest) throw new SnapshotError(`No backups in ${store.describe()}. Make one with: snapshot backup --to <where>`, { code: 'no-backups' });
   return list.find((b) => b.name === newest);
 }
@@ -65,7 +85,7 @@ export async function openBackup(store, name, key) {
 
 export async function runVerify(opts, { store, env = process.env, log = () => {}, now = () => new Date() } = {}) {
   const key = loadKey({ keyFile: opts.keyFile, env });
-  const target = await pickBackup(store, opts.backup);
+  const target = await pickBackup(store, opts.backup, env);
   const psql = requireProgram('psql', { env }).path;
   const result = {
     command: 'verify',
