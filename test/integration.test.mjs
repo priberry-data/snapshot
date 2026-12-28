@@ -161,6 +161,13 @@ test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout
           };
           // What a new Supabase project already has, as far as this app uses it.
           if (mode === 'supabase') await sql(target, "CREATE SCHEMA auth; CREATE TABLE auth.users (id uuid PRIMARY KEY, email varchar(255)); CREATE TABLE auth.identities (id uuid); CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$ SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;");
+          // The older Supabase default, the harder case: every new table and function goes to these roles. The dump
+          // can't say that orders and order_total() were closed to them, so roles.sql has to switch it off.
+          const CLOSED = "SELECT has_table_privilege('anon', 'public.orders', 'SELECT') OR has_function_privilege('anon', 'public.order_total(int)', 'EXECUTE')";
+          if (mode === 'supabase') {
+            await sql(target, "DO $$ DECLARE r text; k text; BEGIN FOREACH r IN ARRAY ARRAY['anon', 'authenticated', 'service_role'] LOOP IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN EXECUTE format('CREATE ROLE %I NOLOGIN', r); END IF; FOREACH k IN ARRAY ARRAY['TABLES', 'SEQUENCES', 'FUNCTIONS'] LOOP EXECUTE format('ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON %s TO %I', k, r); END LOOP; END LOOP; END $$;");
+            assert.equal(await sql(target, "CREATE TABLE public.control (id int); SELECT has_table_privilege('anon', 'public.control', 'SELECT'); DROP TABLE public.control;"), 't');
+          }
           const steps = readFileSync(join(mine, 'HOW-TO-RESTORE.txt'), 'utf8').split('\n').filter((l) => l.startsWith('     psql ')).map((l) => l.trim());
           assert.deepEqual(steps.map((l) => /-f (\S+)/.exec(l)[1]), mode === 'supabase' ? ['roles.sql', 'auth-data.sql', 'database.sql'] : ['roles.sql', 'database.sql']);
           const url2 = `postgresql://postgres:${encodeURIComponent(target.password)}@127.0.0.1:${target.port}/${RESTORE_DB}`;
@@ -178,6 +185,7 @@ test('real PostgreSQL: backup, restore test, find, tamper', { skip: why, timeout
             const flat = text.replace(/\s+/g, '');
             assert.equal((flat.match(/ERROR:/g) || []).length, (flat.match(/ERROR:schema"public"alreadyexists/g) || []).length, text);
           }
+          if (mode === 'supabase') assert.equal(await sql(target, CLOSED), 'f', 'what was closed to visitors came back open');
           // Same rows, same rules, same functions, and the rows themselves are identical.
           const inScope = "n.nspname NOT IN ('pg_catalog','information_schema','auth','storage') AND n.nspname !~ '^pg_'";
           for (const q of [

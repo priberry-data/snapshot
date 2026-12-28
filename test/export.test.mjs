@@ -118,6 +118,13 @@ test('roles: quoted, no passwords, no login, Supabase\'s own left out', () => {
   assert.match(rolesSql({ roles: [] }), /None besides/);
 });
 
+test('roles: what the app had closed must not come back open on a project that opens new tables', () => {
+  const sql = rolesSql(manifest);
+  for (const k of ['TABLES', 'SEQUENCES', 'FUNCTIONS']) assert.match(sql, new RegExp(`ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ${k} FROM %I`));
+  assert.doesNotMatch(rolesSql({ ...manifest, supabase: false }), /DEFAULT PRIVILEGES/);
+  assert.doesNotMatch(rolesSql({ ...manifest, schemas: ['app'] }), /DEFAULT PRIVILEGES/);
+});
+
 test('paths and plain-Postgres steps', () => {
   assert.deepEqual(safeRelative('b', 'x/y.txt'), ['b', 'x', 'y.txt']);
   for (const p of ['', 'a//b', './a', 'a/..', 'nul.txt', 'a:b', 'end.', 'x'.repeat(201)]) assert.equal(safeRelative('b', p), null, p);

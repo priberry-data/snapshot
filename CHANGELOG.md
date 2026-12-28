@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: following `HOW-TO-RESTORE.txt` could reopen a table or function you had closed.** On Supabase projects that give
+  every new table and function to visitors, one that your app had closed only by taking those grants away came back open to
+  them, because a database dump never records a missing grant. `roles.sql` now switches that setting off before your tables
+  load. If your old database had it, `database.sql` turns it on again afterwards. If you exported a backup with an older
+  version, export it again before you restore it. Tables with Row Level Security on kept their rules either way.
+
 ## 0.2.2 (27 December 2026)
 
 - **Fixed: the GitHub Actions setup that `snapshot schedule` prints failed with Supabase's direct connection string.** It

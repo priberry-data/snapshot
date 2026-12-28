@@ -41,6 +41,15 @@ export function rolesSql(manifest) {
     if (r.super) lines.push('-- This role was a superuser. It is not made one here.');
   }
   for (const r of own) for (const parent of r.member_of || []) lines.push(`GRANT ${qi(parent)} TO ${qi(r.name)};`);
+  // A dump holds the grants a table has, never the lack of one. Some Supabase projects give every new table, sequence
+  // and function to these roles, so one your app had closed would come back open. Switched off for the load; if the
+  // backed-up database had the setting, database.sql puts it back at its end.
+  if (manifest.supabase && (!manifest.schemas || manifest.schemas.includes('public')))
+    lines.push(
+      '-- Some Supabase projects give every new table and function to visitors. Switched off here, so that what your app had closed',
+      '-- does not come back open. If your old database had that setting, database.sql turns it on again after your tables are in.',
+      ...['TABLES', 'SEQUENCES', 'FUNCTIONS'].map((k) => `DO $$ DECLARE r text; BEGIN FOR r IN SELECT rolname FROM pg_catalog.pg_roles WHERE rolname IN ('anon', 'authenticated', 'service_role') LOOP EXECUTE pg_catalog.format('ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON ${k} FROM %I', r); END LOOP; END $$;`),
+    );
   return lines.join('\n') + '\n';
 }
 
@@ -69,7 +78,7 @@ export function howToRestore({ manifest, backup, withAuth, storage }) {
     '',
   ];
   let n = 1;
-  L.push(`${n++}. The roles:`, '', '     psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 -f roles.sql', '');
+  L.push(`${n++}. The roles${supabase ? ', and who may use new tables' : ''}:`, '', '     psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 -f roles.sql', '');
   if (withAuth) L.push(`${n++}. The sign-in users. This comes before the database, because your tables may point at them:`, '', '     psql "$NEW_DATABASE_URL" -v ON_ERROR_STOP=1 -f auth-data.sql', '');
   if (supabase) {
     L.push(
