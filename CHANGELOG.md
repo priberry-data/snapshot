@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.3 (28 December 2026)
 
 - **Fixed: following `HOW-TO-RESTORE.txt` could reopen a table or function you had closed.** On Supabase projects that give
   every new table and function to visitors, one that your app had closed only by taking those grants away came back open to
