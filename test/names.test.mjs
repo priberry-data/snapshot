@@ -39,8 +39,12 @@ test('the newest is never taken from the wrong database', async () => {
     const store = localStore(join(d, 'b'));
     const at = (day, t) => backupName(new Date(Date.UTC(2026, 11, day)), 'abcdef', t);
     const put = (n) => store.put(n, Readable.from([Buffer.from('x')]));
+    // A folder made entirely by an older Snapshot still works, with or without an address set.
+    await put(at(1, null)); await put(backupName(new Date(Date.UTC(2026, 10, 30)), 'abcdef'));
+    assert.equal((await pickBackup(store, null, {})).name, at(1, null));
+    assert.equal((await pickBackup(store, null, { SNAPSHOT_DATABASE_URL: A })).name, at(1, null));
     // One database, with older copies from before tags: the newest is clear.
-    await put(at(1, null)); await put(at(2, tag(A)));
+    await put(at(2, tag(A)));
     assert.equal((await pickBackup(store, null, {})).name, at(2, tag(A)));
     // A second database: stop, unless its address is set here or a backup is named.
     await put(at(3, tag(B)));

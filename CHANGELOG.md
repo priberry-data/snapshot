@@ -3,7 +3,7 @@
 ## 0.2.4 (28 December 2026)
 
 - **Fixed: two databases backed up to one folder deleted each other's backups.** Old copies were removed by age alone, and the file
-  name didn't say which database a copy was of. In a 30-day test with two databases, every copy of the first was gone.
+  name didn't say which database a copy was of. In a test with two databases, each backed up once a day, every copy of the first was gone.
   Names now say which database they belong to, and only older copies of the same one are removed. **If you back up
   more than one database to the same folder, update now, check that each still has its copies, and give each its own folder.**
 - Copies made before this version are never deleted automatically, because nobody can tell whose they are. `backup` says how many there are.
