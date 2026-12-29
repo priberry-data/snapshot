@@ -1,15 +1,15 @@
 // Supabase Storage (bucket files). Supabase's own database backups hold only the file list, not the files
 // (https://supabase.com/docs/guides/platform/backups), so Snapshot can copy the files too, up to a size cap.
-// Read-only: it lists and downloads, nothing else. Needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY
-// (or SNAPSHOT_SUPABASE_KEY) in the environment.
+// Read-only: it lists and downloads, nothing else. Needs SUPABASE_URL and a secret key in the environment:
+// SUPABASE_SECRET_KEY (sb_secret_…) or the older SUPABASE_SERVICE_ROLE_KEY. SNAPSHOT_SUPABASE_KEY wins over both.
 import { registerSecret, redact, SnapshotError } from './redact.mjs';
 
 export function storageConfig(env = process.env) {
   const url = env.SUPABASE_URL;
-  const key = env.SNAPSHOT_SUPABASE_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
+  const key = env.SNAPSHOT_SUPABASE_KEY || env.SUPABASE_SECRET_KEY || env.SUPABASE_SERVICE_ROLE_KEY;
   registerSecret(key);
   if (!url || !key) {
-    throw new SnapshotError('--with-storage needs SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY in the environment.', { code: 'no-storage-creds', exitCode: 2 });
+    throw new SnapshotError('--with-storage needs SUPABASE_URL and SUPABASE_SECRET_KEY (or the older SUPABASE_SERVICE_ROLE_KEY) in the environment.', { code: 'no-storage-creds', exitCode: 2 });
   }
   let u;
   try {
@@ -27,7 +27,9 @@ export function storageConfig(env = process.env) {
 const encPath = (p) => p.split('/').map(encodeURIComponent).join('/');
 
 export function storageClient({ base, key }, { fetchImpl = globalThis.fetch } = {}) {
-  const headers = { apikey: key, Authorization: `Bearer ${key}` };
+  // The newer sb_ keys aren't JWTs: they go in the apikey header only (supabase.com/docs/guides/api/api-keys).
+  const headers = { apikey: key, ...(!key.startsWith('sb_') && { Authorization: `Bearer ${key}` }) };
+  if (key.startsWith('sb_publishable_')) throw new SnapshotError('That is a publishable key: with it, Storage lists only what visitors may see, so files would be missing from the backup. Use a secret key (sb_secret_...).', { code: 'bad-storage-key', exitCode: 2 });
   async function call(method, path, body) {
     let res;
     try {

@@ -115,8 +115,8 @@ Every command also takes `--json`.
 - **Sign-in users, if you ask:** `--with-auth` also copies `auth.users` and `auth.identities` (data only). They
   are not part of the restore test, and the verify output says so.
 - **Storage files, if you ask:** `--with-storage` copies every bucket's file list and the files themselves, up to
-  `--storage-max-mb` (1024 by default). It needs `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY`. Files over the
-  cap are listed and not copied, and the backup says how many. It only lists and downloads.
+  `--storage-max-mb` (1024 by default). It needs `SUPABASE_URL` and `SUPABASE_SECRET_KEY` (an `sb_secret_` key), or the
+  older `SUPABASE_SERVICE_ROLE_KEY`. Files over the cap are listed and not copied, and the backup says how many. It only lists and downloads.
 
 For plain Postgres (Neon, Railway, RDS, your own server), the same commands work. Snapshot treats a host ending
 in `supabase.co` or `supabase.com` as Supabase; `--supabase` forces that.
@@ -234,8 +234,8 @@ GitHub secret, so GitHub holds it too. If that isn't acceptable, run the backup 
 - **Foreign keys to `auth.users` are not restore-tested**: the throwaway database has only an empty stand-in for it (and
   for `auth.identities`, `auth.sessions`, `storage.buckets` and `storage.objects`), so policies and views that read them load.
 - **S3 uploads are one request**, so one encrypted backup can be at most 5 GB. Multipart upload is not built.
-- **Storage files** over the size cap are listed, not copied. Snapshot reads them with the service-role key;
-  Supabase's newer `sb_secret_` keys are not tested yet.
+- **Storage files** over the size cap are listed, not copied. Both kinds of key, `sb_secret_` and the older
+  `service_role`, are sent the way Supabase's docs say, and tested only against a stand-in for Storage.
 - **Not tried against a real Supabase project yet**, including the pooler's handling of the read-only session
   setting (Snapshot retries without it if refused; the catalog and `pg_dump` still read in read-only transactions).
 - **Not built yet:** Google Drive, `age` or

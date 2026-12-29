@@ -62,6 +62,22 @@ test('Storage errors never show the key; http is refused for non-local hosts', a
   const client = storageClient({ base: 'https://abc.supabase.co', key: KEY }, { fetchImpl: fakeFetch({ failList: true }).impl });
   await assert.rejects(storageEntries(client, { maxBytes: 1 }), (e) => !e.message.includes(KEY) && /401/.test(e.message));
   assert.throws(() => storageConfig({ SUPABASE_URL: 'http://abc.supabase.co', SUPABASE_SERVICE_ROLE_KEY: KEY }), /https/);
-  assert.throws(() => storageConfig({ SUPABASE_URL: 'https://abc.supabase.co' }), /SUPABASE_SERVICE_ROLE_KEY/);
+  assert.throws(() => storageConfig({ SUPABASE_URL: 'https://abc.supabase.co' }), /SUPABASE_SECRET_KEY.*SUPABASE_SERVICE_ROLE_KEY/);
   assert.equal(storageConfig({ SUPABASE_URL: 'http://127.0.0.1:54321', SUPABASE_SERVICE_ROLE_KEY: KEY }).base, 'http://127.0.0.1:54321');
+});
+
+test('a new-style secret key goes in the apikey header only; an old one in both; a publishable one is refused', async () => {
+  const sent = async (key) => {
+    let h;
+    await storageClient({ base: 'https://abc.supabase.co', key }, { fetchImpl: async (_u, init) => ((h = init.headers), { ok: true, status: 200, json: async () => [] }) }).buckets();
+    return h;
+  };
+  const NEW = ['sb', 'secret', 'fakefakefakefakefakefa_12345678'].join('_');
+  assert.deepEqual(await sent(NEW), { apikey: NEW });
+  assert.deepEqual(await sent(KEY), { apikey: KEY, Authorization: `Bearer ${KEY}` });
+  await assert.rejects(sent(NEW.replace('secret', 'publishable')), /publishable key/);
+  const url = { SUPABASE_URL: 'https://abc.supabase.co' };
+  assert.equal(storageConfig({ ...url, SUPABASE_SECRET_KEY: NEW }).key, NEW);
+  assert.equal(storageConfig({ ...url, SUPABASE_SECRET_KEY: NEW, SUPABASE_SERVICE_ROLE_KEY: KEY }).key, NEW);
+  assert.equal(storageConfig({ ...url, SNAPSHOT_SUPABASE_KEY: KEY, SUPABASE_SECRET_KEY: NEW }).key, KEY);
 });
