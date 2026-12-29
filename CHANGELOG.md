@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- **`--with-storage` takes Supabase's new secret keys** (`sb_secret_…`), from `SUPABASE_SECRET_KEY`. They are sent in the `apikey` header only, as
+  Supabase asks. The older `SUPABASE_SERVICE_ROLE_KEY` still works. Tested against a stand-in for Storage, not a real project.
+- A publishable key is refused: with it, files would be missing from the backup and nothing would say so.
+
 ## 0.2.4 (28 December 2026)
 
 - **Fixed: two databases backed up to one folder deleted each other's backups.** Old copies were removed by age alone, and the file
